@@ -584,20 +584,37 @@ public:
 	InitPageUserROHandler() {
 		flags = PFLAG_INIT | PFLAG_NOCODE;
 	}
-  
-	void writeb(PhysPt addr,Bitu val) {
-		InitPage(addr,/*(Bit8u)(val&0xff)*/true);// ← vorher stand hier der Wert!
-		host_writeb(get_tlb_read(addr) + addr, (Bit8u)(val & 0xff));
-	}
-	void writew(PhysPt addr,Bitu val) {
-		InitPage(addr,/*(Bit16u)(val&0xffff)*/true);
-		host_writew(get_tlb_read(addr) + addr, (Bit16u)(val & 0xffff));
-	}
-	void writed(PhysPt addr,Bitu val) {
-		InitPage(addr,/*(Bit32u)val*/true);
-		host_writed(get_tlb_read(addr) + addr, (Bit32u)val);
+
+	// =====================================================
+	// Normale Schreibmethoden
+	// =====================================================
+	void writeb(PhysPt addr, Bitu val) {
+		Bitu needs_reset = 0;
+		if (InitPage(addr, true, needs_reset)) {
+			host_writeb(get_tlb_read(addr) + addr, (Bit8u)(val & 0xff));
+			InitPageUpdateLink(needs_reset, addr);
+		}
 	}
 
+	void writew(PhysPt addr, Bitu val) {
+		Bitu needs_reset = 0;
+		if (InitPage(addr, true, needs_reset)) {
+			host_writew(get_tlb_read(addr) + addr, (Bit16u)(val & 0xffff));
+			InitPageUpdateLink(needs_reset, addr);
+		}
+	}
+
+	void writed(PhysPt addr, Bitu val) {
+		Bitu needs_reset = 0;
+		if (InitPage(addr, true, needs_reset)) {
+			host_writed(get_tlb_read(addr) + addr, (Bit32u)val);
+			InitPageUpdateLink(needs_reset, addr);
+		}
+	}
+
+	// =====================================================
+	// Checked-Schreibmethoden
+	// =====================================================
 	bool writeb_checked(PhysPt addr, Bitu val) {
 		if (InitPageCheckOnly(addr, true)) {
 			host_writeb(get_tlb_read(addr) + addr, (Bit8u)(val & 0xff));
@@ -605,6 +622,7 @@ public:
 		}
 		return true;
 	}
+
 	bool writew_checked(PhysPt addr, Bitu val) {
 		if (InitPageCheckOnly(addr, true)) {
 			host_writew(get_tlb_read(addr) + addr, (Bit16u)(val & 0xffff));
@@ -612,6 +630,7 @@ public:
 		}
 		return true;
 	}
+
 	bool writed_checked(PhysPt addr, Bitu val) {
 		if (InitPageCheckOnly(addr, true)) {
 			host_writed(get_tlb_read(addr) + addr, (Bit32u)val);
@@ -619,70 +638,108 @@ public:
 		}
 		return true;
 	}
-	// -------------------------------------------------
-	// InitPage – jetzt WP-aware und an InitPageHandler angeglichen
-	// -------------------------------------------------
-	void InitPage(Bitu lin_addr, bool writing) {
+
+	// =====================================================
+	// InitPage – korrigierte Version
+	// =====================================================
+	bool InitPage(Bitu lin_addr, bool writing, Bitu & needs_reset) {
+		needs_reset = 0;
 		Bitu lin_page = lin_addr >> 12;
 		Bitu phys_page;
 
-		if (paging.enabled) {
-			X86PageEntry table;
-			X86PageEntry entry;
-			InitPageCheckPresence(lin_addr, true, table, entry);
-
-			const bool isUser = ((cpu.cpl & cpu.mpl) == 3);
-			const bool wp     = (cpu.cr0 & 0x10000) != 0;
-
-			Bit8u access = translate_array[
-				(table.block.us << 3) | (table.block.wr << 2) |
-				(entry.block.us << 1) |  entry.block.wr
-			];
-
-			Bit8u ft_index = access | (writing ? 8 : 0) | (isUser ? 4 : 0) | (wp ? 16 : 0);
-
-			if (fault_table[ft_index]) {
-				Bit8u faultcode = 0x01 | 0x02 | (isUser ? 0x04 : 0x00);
-
-				PAGING_PageFault(lin_addr,
-					(table.block.base << 12) + ((lin_page & 0x3ff) * 4),
-					faultcode);
-
-				// Nach dem Fault neu laden
-				InitPageCheckPresence(lin_addr, true, table, entry);
-
-				access = translate_array[
-					(table.block.us << 3) | (table.block.wr << 2) |
-					(entry.block.us << 1) |  entry.block.wr
-				];
-				ft_index = access | 8 | (isUser ? 4 : 0) | (wp ? 16 : 0);
-			}
-
-			// Accessed / Dirty Bits setzen
-			if (!table.block.a) {
-				table.block.a = 1;
-				phys_writed((paging.base.page << 12) + ((lin_page >> 10) * 4), table.load);
-			}
-			if (!entry.block.a || !entry.block.d) {
-				entry.block.a = 1;
-				entry.block.d = 1;
-				phys_writed((table.block.base << 12) + ((lin_page & 0x3ff) * 4), entry.load);
-			}
-
-			phys_page = entry.block.base;
-			PAGING_LinkPage(lin_page, phys_page);
-		} else {
+		if (!paging.enabled) {
 			if (lin_page < LINK_START)
 				phys_page = paging.firstmb[lin_page];
 			else
 				phys_page = lin_page;
 			PAGING_LinkPage(lin_page, phys_page);
+			return true;
 		}
+
+		X86PageEntry table;
+		X86PageEntry entry;
+		InitPageCheckPresence(lin_addr, writing, table, entry);
+
+		bool isUser = ((cpu.cpl & cpu.mpl) == 3);
+		bool wp     = (cpu.cr0 & 0x10000) != 0;
+
+		Bit8u access = translate_array[
+			(table.block.us << 3) | (table.block.wr << 2) |
+			(entry.block.us << 1) |  entry.block.wr
+		];
+
+		Bit8u ft_index = access | (writing ? 8 : 0) | (isUser ? 4 : 0) | (wp ? 16 : 0);
+
+		if (GCC_UNLIKELY(fault_table[ft_index])) {
+			Bit8u faultcode = 0x01 |
+			                  (writing ? 0x02 : 0x00) |
+			                  (isUser  ? 0x04 : 0x00);
+
+			PAGING_PageFault(lin_addr,
+				(table.block.base << 12) + ((lin_page & 0x3ff) * 4),
+				faultcode);
+
+			// Nach dem Fault neu laden
+			InitPageCheckPresence(lin_addr, writing, table, entry);
+
+			// Wichtig: isUser und wp nach dem Fault neu bestimmen
+			isUser = ((cpu.cpl & cpu.mpl) == 3);
+			wp     = (cpu.cr0 & 0x10000) != 0;
+
+			access = translate_array[
+				(table.block.us << 3) | (table.block.wr << 2) |
+				(entry.block.us << 1) |  entry.block.wr
+			];
+
+			ft_index = access | (writing ? 8 : 0) | (isUser ? 4 : 0) | (wp ? 16 : 0);
+
+			// --- kritische Prüfung nach dem Fault ---
+			if (GCC_UNLIKELY(fault_table[ft_index])) {
+				PAGING_UnlinkPages(lin_page, 1);
+				return false;
+			}
+		}
+
+		// Accessed / Dirty Bits setzen (nur wenn Zugriff erlaubt)
+		if (!table.block.a) {
+			table.block.a = 1;
+			phys_writed((paging.base.page << 12) + ((lin_page >> 10) * 4), table.load);
+		}
+		if (!entry.block.a || (writing && !entry.block.d)) {
+			entry.block.a = 1;
+			if (writing) entry.block.d = 1;
+			phys_writed((table.block.base << 12) + ((lin_page & 0x3ff) * 4), entry.load);
+		}
+
+		phys_page = entry.block.base;
+
+		// Mapping-Entscheidung
+		Bit8u map_index = access | (isUser ? 4 : 0) | (wp ? 8 : 0);
+
+		switch (xlat_mapping[map_index & 0x0F]) {
+		case ACMAP_RW:
+			PAGING_LinkPage(lin_page, phys_page);
+			break;
+
+		case ACMAP_RE:
+			PAGING_LinkPage_ReadOnly(lin_page, phys_page);
+			break;
+
+		case ACMAP_EE:
+			PAGING_UnlinkPages(lin_page, 1);
+			return false;
+
+		default:
+			E_Exit("Invalid paging mapping in InitPageUserROHandler");
+			return false;
+		}
+
+		return true;
 	}
-  
-	// -------------------------------------------------
-	// InitPageCheckOnly – ebenfalls WP-aware
-	// -------------------------------------------------
+
+	// =====================================================
+	// InitPageCheckOnly
+	// =====================================================
 	bool InitPageCheckOnly(Bitu lin_addr, bool writing) {
 		Bitu lin_page = lin_addr >> 12;
 
@@ -695,11 +752,15 @@ public:
 		X86PageEntry table;
 		X86PageEntry entry;
 
-		if (!InitPageCheckPresence_CheckOnly(lin_addr, true, table, entry))
+		if (!InitPageCheckPresence_CheckOnly(lin_addr, writing, table, entry))
 			return false;
 
 		const bool isUser = ((cpu.cpl & cpu.mpl) == 3);
 		const bool wp     = (cpu.cr0 & 0x10000) != 0;
+
+		// Supervisor + WP=0 darf auch auf Read-Only-Seiten schreiben
+		if (!isUser && !wp)
+			return true;
 
 		Bit8u access = translate_array[
 			(table.block.us << 3) | (table.block.wr << 2) |
@@ -711,12 +772,13 @@ public:
 		if (fault_table[ft_index]) {
 			paging.cr2 = lin_addr;
 			cpu.exception.which = EXCEPTION_PF;
-			cpu.exception.error = 0x01 | 0x02 | (isUser ? 0x04 : 0x00);
+			cpu.exception.error = 0x01 | (writing ? 0x02 : 0x00) | (isUser ? 0x04 : 0x00);
 			return false;
 		}
 		return true;
 	}
 
+	// InitPageForced bewusst unverändert gelassen
 	void InitPageForced(Bitu lin_addr) {
 		Bitu lin_page = lin_addr >> 12;
 		Bitu phys_page;
