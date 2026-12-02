@@ -348,11 +348,11 @@ static void IDE_ATAPI_SpinDown(Bitu pk/*which IDE device*/) {
 
 		if (atapi->loading_mode == LOAD_DISC_READIED || atapi->loading_mode == LOAD_READY) {
 			atapi->loading_mode = LOAD_IDLE;
-			LOG_MSG("ATAPI CD-ROM: spinning down\n");
+			//LOG_MSG("ATAPI CD-ROM: spinning down\n");
 		}
 	}
 	else {
-		LOG_MSG("Unknown ATAPI spinup callback\n");
+		LOG_MSG(" IDE: Unknown ATAPI spinup callback\n");
 	}
 }
 
@@ -376,14 +376,14 @@ static void IDE_ATAPI_CDInsertion(Bitu pk/*which IDE device*/) {
 
 		if (atapi->loading_mode == LOAD_INSERT_CD) {
 			atapi->loading_mode = LOAD_DISC_LOADING;
-			LOG_MSG("ATAPI CD-ROM: insert CD to loading\n");
+			//LOG_MSG("ATAPI CD-ROM: insert CD to loading\n");
 			PIC_RemoveSpecificEvents(IDE_ATAPI_SpinDown,pk);
 			PIC_RemoveSpecificEvents(IDE_ATAPI_CDInsertion,pk);
 			PIC_AddEvent(IDE_ATAPI_SpinUpComplete,atapi->spinup_time/*ms*/,pk);
 		}
 	}
 	else {
-		LOG_MSG("Unknown ATAPI spinup callback\n");
+		LOG_MSG(" IDE: Unknown ATAPI spinup callback\n");
 	}
 }
 
@@ -405,14 +405,14 @@ static void IDE_ATAPI_SpinUpComplete(Bitu pk/*which IDE device*/) {
 
 		if (atapi->loading_mode == LOAD_DISC_LOADING) {
 			atapi->loading_mode = LOAD_DISC_READIED;
-			LOG_MSG("ATAPI CD-ROM: spinup complete\n");
+			//LOG_MSG("ATAPI CD-ROM: spinup complete\n");
 			PIC_RemoveSpecificEvents(IDE_ATAPI_SpinDown,pk);
 			PIC_RemoveSpecificEvents(IDE_ATAPI_CDInsertion,pk);
 			PIC_AddEvent(IDE_ATAPI_SpinDown,atapi->spindown_timeout/*ms*/,pk);
 		}
 	}
 	else {
-		LOG_MSG("Unknown ATAPI spinup callback\n");
+		LOG_MSG(" IDE: Unknown ATAPI spinup callback\n");
 	}
 }
 
@@ -423,7 +423,7 @@ bool IDEATAPICDROMDevice::common_spinup_response(bool trigger,bool wait) {
 
 	if (loading_mode == LOAD_IDLE) {
 		if (trigger) {
-			LOG_MSG("ATAPI CD-ROM: triggered to spin up from idle\n");
+			//LOG_MSG("ATAPI CD-ROM: triggered to spin up from idle\n");
 			loading_mode = LOAD_DISC_LOADING;
 			PIC_RemoveSpecificEvents(IDE_ATAPI_SpinDown,pk);
 			PIC_RemoveSpecificEvents(IDE_ATAPI_CDInsertion,pk);
@@ -2535,7 +2535,7 @@ CDROM_Interface *IDEATAPICDROMDevice::getMSCDEXDrive() {
 void IDEATAPICDROMDevice::update_from_cdrom() {
 	CDROM_Interface *cdrom = getMSCDEXDrive();
 	if (cdrom == NULL) {
-		LOG_MSG("IDE ATAPI WARNING: IDE update from CD-ROM failed, disk not available");
+		LOG_MSG(" IDE ATAPI WARNING: IDE update from CD-ROM failed, disk not available");
 		return;
 	}
 }
@@ -2543,7 +2543,7 @@ void IDEATAPICDROMDevice::update_from_cdrom() {
 void IDEATADevice::update_from_biosdisk() {
 	imageDisk *dsk = getBIOSdisk();
 	if (dsk == NULL) {
-		LOG_MSG("IDE ATAPI WARNING: IDE update from BIOS disk failed, disk not available");
+		LOG_MSG(" IDE ATAPI WARNING: IDE update from BIOS disk failed, disk not available");
 		return;
 	}
 
@@ -2575,16 +2575,16 @@ void IDEATADevice::update_from_biosdisk() {
 		sects = 63;
 		heads = 16;
 		cyls = (tmp + ((63 * 16) - 1)) / (63 * 16);
-		LOG_MSG("IDE :WARNING FOR BIG DRIVE WITH %d SECTORS/ %d HEADS & %d Cylinders",sects,heads,cyls);
-		LOG_MSG("     Unable to reduce heads to 16 and below. If at all possible\n"
-				"     please consider using INT 13h geometry with a head count that\n"
-				"     is easier to map to the BIOS, like 240 heads or 128 heads/track\n"
-				"     Some OSes, such as Windows 95, will not enable their 32-bit IDE\n"
-				"     driver if a clean mapping does not exist between IDE and BIOS\n"
-				"     geometry");
-		LOG_MSG("IDE :Mapping BIOS DISK C/H/S %u/%u/%u\n"
-			"                      as IDE %u/%u/%u\n"
-			"     ( non-straightforward mapping )\n",
+		LOG_MSG(" IDE :WARNING FOR BIG DRIVE WITH %d SECTORS/ %d HEADS & %d Cylinders",sects,heads,cyls);
+		LOG_MSG(" Unable to reduce heads to 16 and below. If at all possible\n"
+				    " please consider using INT 13h geometry with a head count that\n"
+				    " is easier to map to the BIOS, like 240 heads or 128 heads/track\n"
+				    " Some OSes, such as Windows 95, will not enable their 32-bit IDE\n"
+				    " driver if a clean mapping does not exist between IDE and BIOS\n"
+				    " geometry");
+		LOG_MSG("  IDE :Mapping BIOS DISK C/H/S %u/%u/%u\n"
+			      "                        as IDE %u/%u/%u\n"
+			      "  (--- non-straightforward mapping ---)\n",
 			(unsigned int)dsk->cylinders,
 			(unsigned int)dsk->heads,
 			(unsigned int)dsk->sectors,
@@ -2594,8 +2594,8 @@ void IDEATADevice::update_from_biosdisk() {
 		LOG_MSG("----------------------------------------------------\n");
 	}
 	else {
-		LOG_MSG("IDE :Mapping BIOS DISK C/H/S %u/%u/%u\n"
-			    "                      as IDE %u/%u/%u\n",
+		LOG_MSG("  IDE :Mapping BIOS DISK C/H/S %u/%u/%u\n"
+			      "                        as IDE %u/%u/%u\n",
 			(unsigned int)dsk->cylinders,
 			(unsigned int)dsk->heads,
 			(unsigned int)dsk->sectors,
@@ -2647,7 +2647,7 @@ void IDE_ATAPI_MediaChangeNotify(unsigned char drive_index)
 				IDEATAPICDROMDevice *atapi = (IDEATAPICDROMDevice*)dev;
 				if (drive_index == atapi->drive_index)
 				{
-					LOG_MSG("IDE ATAPI acknowledge media change for drive %c\n",drive_index+'A');
+					LOG_MSG(" IDE ATAPI acknowledge media change for drive %c\n",drive_index+'A');
 					atapi->has_changed = true;
 					atapi->loading_mode = LOAD_INSERT_CD;
                     PIC_RemoveSpecificEvents(IDE_ATAPI_SpinDown,pk);
@@ -2670,12 +2670,12 @@ void IDE_CDROM_Attach(signed char index,bool slave,unsigned char drive_index) {
 	if (c == NULL) return;
 
 	if (c->device[slave?1:0] != NULL) {
-		LOG_MSG("IDE: Controller %u %s already taken\n",index,slave?"slave":"master");
+		LOG_MSG(" IDE: Controller %u %s already taken\n",index,slave?"slave":"master");
 		return;
 	}
 
 	if (!GetMSCDEXDrive(drive_index,NULL)) {
-		LOG_MSG("IDE: Asked to attach CD-ROM that does not exist\n");
+		LOG_MSG(" IDE: Asked to attach CD-ROM that does not exist\n");
 		return;
 	}
 
@@ -2750,12 +2750,12 @@ void IDE_Hard_Disk_Attach(signed char index,bool slave,unsigned char bios_disk_i
 	if (c == NULL) return;
 
 	if (c->device[slave?1:0] != NULL) {
-		LOG_MSG("IDE: Controller %u %s already taken",index,slave?"slave":"master");
+		LOG_MSG(" IDE: Controller %u %s already taken",index,slave?"slave":"master");
 		return;
 	}
 
 	if (imageDiskList[bios_disk_index] == NULL) {
-		LOG_MSG("IDE: Asked to attach bios disk that does not exist");
+		LOG_MSG(" IDE: Asked to attach bios disk that does not exist");
 		return;
 	}
 
@@ -2995,8 +2995,9 @@ void IDE_EmuINT13DiskReadByBIOS_LBA(unsigned char disk,uint64_t lba) {
 						static bool vm86_warned = false;
 				
 						if (vm86 && !vm86_warned) {
-							LOG_MSG("IDE warning: INT 13h extensions read from virtual 8086 mode.\n");
-							LOG_MSG("             If using Windows 95 OSR2, please set int13fakev86io=true for proper 32-bit disk access\n");
+							LOG_MSG(" IDE warning: INT 13h extensions read from virtual 8086 mode.\n"
+							        " If using Windows 95 OSR2, please set int13fakev86io=true for\n"
+                      " proper 32-bit disk access\n");
 							vm86_warned = true;
 						}
 					}
@@ -3070,9 +3071,9 @@ void IDE_EmuINT13DiskReadByBIOS(unsigned char disk,unsigned int cyl,unsigned int
 						static bool int13_fix_wrap_warned = false;							
 						
 						if (!int13_fix_wrap_warned) {
-							LOG_MSG("INT 13h implementation warning: we were given over-large sector number.\n");
-							LOG_MSG("This is normally the fault of DOSBox INT 13h emulation that counts sectors\n");
-							LOG_MSG("without consideration of track boundaries\n");
+							LOG_MSG("INT 13h implementation warning: We were given over-large sector\n"
+                      "number. This is normally the fault of DOSBox INT 13h emulation\n"
+                      "that counts sectors without consideration of track boundaries\n");
 							int13_fix_wrap_warned = true;
 						}
 #endif
@@ -3166,8 +3167,9 @@ void IDE_EmuINT13DiskReadByBIOS(unsigned char disk,unsigned int cyl,unsigned int
 						static bool vm86_warned = false;
 						
 						if (vm86 && !vm86_warned) {
-							LOG_MSG("IDE warning: INT 13h read from virtual 8086 mode.\n");
-							LOG_MSG("             If using Windows 95, please set int13fakev86io=true for proper 32-bit disk access\n");
+							LOG_MSG("IDE warning: INT 13h read from virtual 8086 mode.\n"
+							        "If using Windows 95, please set int13fakev86io=true\n"
+                      "for proper 32-bit disk access\n");
 							vm86_warned = true;
 						}
 					}
@@ -3221,7 +3223,7 @@ void IDE_ResetDiskByBIOS(unsigned char disk) {
 
 				if ((ata->bios_disk_index-2) == (disk-0x80))
 				{
-					LOG_MSG("IDE: Reset Channel %d%c by Bios Disk 0x%02x [%u]",(unsigned int)(idx+1),ms?'s':'m',(unsigned int)disk, disk);
+					LOG_MSG(" IDE: Reset Channel %d%c by Bios Disk 0x%02x [%u]",(unsigned int)(idx+1),ms?'s':'m',(unsigned int)disk, disk);
 
 					if (ide->int13fakev86io && IDE_CPU_Is_Vm86()) {
 						/* issue the DEVICE RESET command */
@@ -3275,7 +3277,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 			case 0x30:/* WRITE SECTOR */
 				disk = ata->getBIOSdisk();
 				if (disk == NULL) {
-					LOG_MSG("IDE: ATA READ fail, bios disk N/A");
+					LOG_MSG(" IDE: ATA READ fail, bios disk N/A");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3292,7 +3294,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				else {
 					/* C/H/S */
 					if (ata->lba[0] == 0) {
-						LOG_MSG("IDE: ATA sector 0 does not exist");
+						LOG_MSG(" IDE: ATA sector 0 does not exist");
 						ata->abort_error();
 						dev->raise_irq();
 						return;
@@ -3300,7 +3302,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
                     else if ((unsigned int)(ata->drivehead & 0xFu) >= (unsigned int)ata->heads ||
 						(unsigned int)ata->lba[0] > (unsigned int)ata->sects ||
 						(unsigned int)(ata->lba[1] | (ata->lba[2] << 8u)) >= (unsigned int)ata->cyls) {
-						LOG_MSG("IDE: C/H/S %u/%u/%u out of bounds %u/%u/%u",
+						LOG_MSG(" IDE: C/H/S %u/%u/%u out of bounds %u/%u/%u",
                             (unsigned int)(ata->lba[1] | (ata->lba[2] << 8u)),
                             (unsigned int)(ata->drivehead&0xFu),
 							(unsigned int)(ata->lba[0]),
@@ -3318,7 +3320,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				}
 
 				if (disk->Write_AbsoluteSector(sectorn, ata->sector) != 0) {
-					LOG_MSG("IDE: Failed to write sector");
+					LOG_MSG(" IDE: Failed to write sector");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3342,7 +3344,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				ata->progress_count++;
 
 				if (!ata->increment_current_address()) {
-					LOG_MSG("READ advance error\n");
+					LOG_MSG(" IDE: READ advance error\n");
 					ata->abort_error();
 					return;
 				}
@@ -3357,7 +3359,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 			case 0x20:/* READ SECTOR */
 				disk = ata->getBIOSdisk();
 				if (disk == NULL) {
-					LOG_MSG("ATA READ fail, bios disk N/A\n");
+					LOG_MSG(" IDE: ATA READ fail, bios disk N/A\n");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3374,7 +3376,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				else {
 					/* C/H/S */
 					if (ata->lba[0] == 0) {
-						LOG_MSG("WARNING C/H/S access mode and sector==0\n");
+						LOG_MSG(" IDE: WARNING C/H/S access mode and sector==0\n");
 						ata->abort_error();
 						dev->raise_irq();
 						return;
@@ -3382,7 +3384,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 					else if ((unsigned int)(ata->drivehead & 0xF) >= (unsigned int)ata->heads ||
 						(unsigned int)ata->lba[0] > (unsigned int)ata->sects ||
 						(unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8u)) >= (unsigned int)ata->cyls) {
-						LOG_MSG("C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
+						LOG_MSG(" IDE: C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
 							(unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8u)),
 							(unsigned int)(ata->drivehead&0xF),
 							(unsigned int)ata->lba[0],
@@ -3400,7 +3402,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				}
 
 				if (disk->Read_AbsoluteSector(sectorn, ata->sector) != 0) {
-					LOG_MSG("ATA read failed\n");
+					LOG_MSG(" IDE: ATA read failed\n");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3421,7 +3423,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 			case 0x41: /* READ SECTOR VERIFY WITHOUT RETRY */
 				disk = ata->getBIOSdisk();
 				if (disk == NULL) {
-					LOG_MSG("ATA READ fail, bios disk N/A\n");
+					LOG_MSG(" IDE: ATA READ fail, bios disk N/A\n");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3438,7 +3440,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				else {
 					/* C/H/S */
 					if (ata->lba[0] == 0) {
-						LOG_MSG("WARNING C/H/S access mode and sector==0\n");
+						LOG_MSG(" IDE: WARNING C/H/S access mode and sector==0\n");
 						ata->abort_error();
 						dev->raise_irq();
 						return;
@@ -3446,7 +3448,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 					else if ((unsigned int)(ata->drivehead & 0xF) >= (unsigned int)ata->heads ||
 						(unsigned int)ata->lba[0] > (unsigned int)ata->sects ||
                         (unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8u)) >= (unsigned int)ata->cyls) {
-						LOG_MSG("C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
+						LOG_MSG(" IDE: C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
                             (unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8u)),
                             (unsigned int)(ata->drivehead&0xFu),
 							(unsigned int)ata->lba[0],
@@ -3464,7 +3466,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				}
 
 				if (disk->Read_AbsoluteSector(sectorn, ata->sector) != 0) {
-					LOG_MSG("ATA read failed\n");
+					LOG_MSG(" IDE: ATA read failed\n");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3484,7 +3486,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				ata->progress_count++;
 
 				if (!ata->increment_current_address()) {
-					LOG_MSG("READ advance error\n");
+					LOG_MSG(" IDE: READ advance error\n");
 					ata->abort_error();
 					return;
 				}
@@ -3498,7 +3500,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 			case 0xC4:/* READ MULTIPLE */
 				disk = ata->getBIOSdisk();
 				if (disk == NULL) {
-					LOG_MSG("ATA READ fail, bios disk N/A\n");
+					LOG_MSG(" IDE: ATA READ fail, bios disk N/A\n");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3515,7 +3517,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				else {
 					/* C/H/S */
 					if (ata->lba[0] == 0) {
-						LOG_MSG("WARNING C/H/S access mode and sector==0\n");
+						LOG_MSG(" IDE: WARNING C/H/S access mode and sector==0\n");
 						ata->abort_error();
 						dev->raise_irq();
 						return;
@@ -3523,7 +3525,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 					else if ((unsigned int)(ata->drivehead & 0xF) >= (unsigned int)ata->heads ||
 						(unsigned int)ata->lba[0] > (unsigned int)ata->sects ||
 						(unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8u)) >= (unsigned int)ata->cyls) {
-						LOG_MSG("C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
+						LOG_MSG(" IDE: C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
 							 (unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8u)),
 							(unsigned int)(ata->drivehead&0xF),
 							(unsigned int)ata->lba[0],
@@ -3546,7 +3548,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				for (unsigned int cc=0;cc < MIN((Bitu)ata->multiple_sector_count,(Bitu)sectcount);cc++) {
 					/* it would be great if the disk object had a "read multiple sectors" member function */
 					if (disk->Read_AbsoluteSector(sectorn+cc, ata->sector+(cc*512)) != 0) {
-						LOG_MSG("ATA read failed\n");
+						LOG_MSG(" IDE: ATA read failed\n");
 						ata->abort_error();
 						dev->raise_irq();
 						return;
@@ -3567,7 +3569,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 			case 0xC5:/* WRITE MULTIPLE */
 				disk = ata->getBIOSdisk();
 				if (disk == NULL) {
-					LOG_MSG("ATA READ fail, bios disk N/A\n");
+					LOG_MSG(" IDE: ATA READ fail, bios disk N/A\n");
 					ata->abort_error();
 					dev->raise_irq();
 					return;
@@ -3584,7 +3586,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				else {
 					/* C/H/S */
 					if (ata->lba[0] == 0) {
-						LOG_MSG("ATA sector 0 does not exist\n");
+						LOG_MSG(" IDE: ATA sector 0 does not exist\n");
 						ata->abort_error();
 						dev->raise_irq();
 						return;
@@ -3592,7 +3594,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 					else if ((unsigned int)(ata->drivehead & 0xF) >= (unsigned int)ata->heads ||
 						(unsigned int)ata->lba[0] > (unsigned int)ata->sects ||
                         (unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8)) >= (unsigned int)ata->cyls) {
-						LOG_MSG("C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
+						LOG_MSG(" IDE: C/H/S %u/%u/%u out of bounds %u/%u/%u\n",
                             (unsigned int)(ata->lba[1] | ((unsigned int)ata->lba[2] << 8)),
 							(unsigned int)(ata->drivehead&0xF),
 							(unsigned int)ata->lba[0],
@@ -3612,7 +3614,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				for (unsigned int cc=0;cc < MIN((Bitu)ata->multiple_sector_count,(Bitu)sectcount);cc++) {
 					/* it would be great if the disk object had a "write multiple sectors" member function */
 					if (disk->Write_AbsoluteSector(sectorn+cc, ata->sector+(cc*512)) != 0) {
-						LOG_MSG("Failed to write sector\n");
+						LOG_MSG(" IDE: Failed to write sector\n");
 						ata->abort_error();
 						dev->raise_irq();
 						return;
@@ -3634,7 +3636,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 					ata->progress_count++;
 
 					if (!ata->increment_current_address()) {
-						LOG_MSG("READ advance error\n");
+						LOG_MSG(" IDE: READ advance error\n");
 						ata->abort_error();
 						return;
 					}
@@ -3662,7 +3664,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 				dev->raise_irq();
 				break;
 			default:
-				LOG_MSG("Unknown delayed IDE/ATA command\n");
+				LOG_MSG(" IDE: Unknown delayed IDE/ATA command\n");
 				dev->abort_error();
 				dev->raise_irq();
 				break;
@@ -3677,7 +3679,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 					atapi->on_atapi_busy_time();
 					break;
 				default:
-					LOG_MSG("Unknown delayed IDE/ATAPI busy wait command\n");
+					LOG_MSG(" IDE: Unknown delayed IDE/ATAPI busy wait command\n");
 					dev->abort_error();
 					dev->raise_irq();
 					break;
@@ -3700,7 +3702,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 					dev->raise_irq();
 					break;
 				default:
-					LOG_MSG("Unknown delayed IDE/ATAPI command\n");
+					LOG_MSG(" IDE: Unknown delayed IDE/ATAPI command\n");
 					dev->abort_error();
 					dev->raise_irq();
 					break;
@@ -3708,7 +3710,7 @@ static void IDE_DelayedCommand(Bitu pk/*which IDE device*/) {
 		}
 	}
 	else {
-		LOG_MSG("Unknown delayed command\n");
+		LOG_MSG(" IDE: Unknown delayed command\n");
 		dev->abort_error();
 		dev->raise_irq();
 	}
@@ -3826,7 +3828,7 @@ void IDEDevice::abort_silent() {
 
 void IDEDevice::abort_error() {
 	assert(controller != NULL);
-	LOG_MSG("IDE abort dh=0x%02x with error on 0x%03x\n",drivehead,controller->base_io);
+	LOG_MSG(" IDE: Abort dh=0x%02x with error on 0x%03x\n",drivehead,controller->base_io);
 
 	/* a command was written while another is in progress */
 	state = IDE_DEV_READY;
@@ -3855,13 +3857,13 @@ bool IDEDevice::command_interruption_ok(uint8_t cmd) {
 	 * Device Reset while another command is waiting for data read/write */
 	if (cmd == command) return true;
 	if (state != IDE_DEV_READY && state != IDE_DEV_BUSY && cmd == 0x08) {
-		LOG_MSG("Device reset while another (%02x) is in progress (state=%u). Aborting current command to begin another\n",command,state);
+		LOG_MSG(" IDE: Device reset while another (%02x) is in progress (state=%u). Aborting current command to begin another\n",command,state);
 		abort_silent();
 		return true;
 	}
 
 	if (state != IDE_DEV_READY) {
-		LOG_MSG("Command %02x written while another (%02x) is in progress (state=%u). Aborting current command\n",cmd,command,state);
+		LOG_MSG(" IDE: Command %02x written while another (%02x) is in progress (state=%u). Aborting current command\n",cmd,command,state);
 		abort_error();
 		return false;
 	}
@@ -3879,7 +3881,7 @@ void IDEDevice::writecommand(uint8_t cmd) {
 	/* drive is ready to accept command */
 	switch (cmd) {
 		default:
-			LOG_MSG("Unknown IDE command %02X\n",cmd);
+			LOG_MSG(" IDE: Unknown IDE command %02X\n",cmd);
 			abort_error();
 			break;
 	}
@@ -3924,7 +3926,7 @@ void IDEATAPICDROMDevice::writecommand(uint8_t cmd) {
 		case 0xA0: /* ATAPI PACKET */
 			if (feature & 1) {
 				/* this code does not support DMA packet commands */
-				LOG_MSG("Attempted DMA transfer\n");
+				LOG_MSG(" IDE: Attempted DMA transfer\n");
 				abort_error();
 				count = 0x03; /* no more data (command/data=1, input/output=1) */
 				feature = 0xF4;
@@ -3970,14 +3972,14 @@ void IDEATAPICDROMDevice::writecommand(uint8_t cmd) {
                 state = IDE_DEV_READY;
             }
             else {
-                LOG_MSG("SET FEATURES %02xh SC=%02x SN=%02x CL=%02x CH=%02x",feature,count,lba[0],lba[1],lba[2]);
+                LOG_MSG(" IDE: SET FEATURES %02xh SC=%02x SN=%02x CL=%02x CH=%02x",feature,count,lba[0],lba[1],lba[2]);
                 abort_error();
             }
             allow_writing = true;
             raise_irq();
             break;			
 		default:
-			LOG_MSG("Unknown IDE/ATAPI command %02X\n",cmd);
+			LOG_MSG(" IDE: Unknown IDE/ATAPI command %02X\n",cmd);
 			abort_error();
 			allow_writing = true;
 			count = 0x03; /* no more data (command/data=1, input/output=1) */
@@ -4080,7 +4082,7 @@ void IDEATADevice::writecommand(uint8_t cmd) {
 		case 0x91: /* INITIALIZE DEVICE PARAMETERS */
 			if ((unsigned int)count != (unsigned int)sects || (unsigned int)((drivehead&0xF)+1) != (unsigned int)heads) {
 				if (count == 0) {
-					LOG_MSG("IDE warning: OS attempted to change geometry to invalid H/S %u/%u\n",
+					LOG_MSG(" IDE:  warning: OS attempted to change geometry to invalid H/S %u/%u\n",
 						count,(drivehead&0xF)+1);
 					abort_error();
 					allow_writing = true;
@@ -4094,10 +4096,10 @@ void IDEATADevice::writecommand(uint8_t cmd) {
                     ncyls /= count * ((unsigned int)(drivehead&0xF)+1u);
 
 					/* the OS is changing logical disk geometry, so update our head/sector count (needed for Windows ME) */
-					LOG_MSG("IDE warning: OS is changing logical geometry from C/H/S %u/%u/%u to logical H/S %u/%u/%u\n",
+					LOG_MSG(" IDE:  warning: OS is changing logical geometry from C/H/S %u/%u/%u to logical H/S %u/%u/%u\n",
 						(int)cyls,(int)heads,(int)sects,
 						(int)ncyls,(int)((drivehead&0xF)+1),(int)count);
-					LOG_MSG("             Compatibility issues may occur if the OS tries to use INT 13 at the same time!\n");
+					LOG_MSG("       Compatibility issues may occur if the OS tries to use INT 13 at the same time!\n");
 
 					cyls = ncyls;
 					sects = count;
@@ -4183,14 +4185,14 @@ void IDEATADevice::writecommand(uint8_t cmd) {
                 state = IDE_DEV_READY;
             }
             else {
-                LOG_MSG("SET FEATURES %02xh SC=%02x SN=%02x CL=%02x CH=%02x",feature,count,lba[0],lba[1],lba[2]);
+                LOG_MSG(" IDE: SET FEATURES %02xh SC=%02x SN=%02x CL=%02x CH=%02x",feature,count,lba[0],lba[1],lba[2]);
                 abort_error();
             }
             allow_writing = true;
             raise_irq();
             break;			
 		default:
-			LOG_MSG("Unknown IDE/ATA command %02X\n",cmd);
+			LOG_MSG(" IDE: Unknown IDE/ATA command %02X\n",cmd);
 			abort_error();
 			allow_writing = true;
 			raise_irq();
@@ -4218,26 +4220,26 @@ IDEController::IDEController(Section* configuration,unsigned char index):Module_
 	Section_prop * section=static_cast<Section_prop *>(configuration);
 	int i;
 
-	register_pnp 		= section->Get_bool("ISA-PNP Enumerate IDE");
-	int13fakeio 		= section->Get_bool("Int13FakeIO");
-	int13fakev86io 		= section->Get_bool("Int13Fakev86IO");
-	spinup_time 		= section->Get_int("CDROM Spinup Time");
-	spindown_timeout 	= section->Get_int("CDROM Spindown Timeout");
-	cd_insertion_time 	= section->Get_int("CDROM Insertion Delay");
-	enable_pio32 		= section->Get_bool("Enable PIO32");
-	ignore_pio32 		= section->Get_bool("Ignore PIO32");
+	register_pnp 		 = section->Get_bool("ISA-PNP Enumerate IDE");
+	int13fakeio 		 = section->Get_bool("Int13FakeIO");
+	int13fakev86io 	 = section->Get_bool("Int13Fakev86IO");
+	spinup_time 		 = section->Get_int("CDROM Spinup Time");
+	spindown_timeout = section->Get_int("CDROM Spindown Timeout");
+	cd_insertion_time= section->Get_int("CDROM Insertion Delay");
+	enable_pio32 		 = section->Get_bool("Enable PIO32");
+	ignore_pio32 		 = section->Get_bool("Ignore PIO32");
 
 
-	host_reset = false;
-	irq_pending = false;
-	interrupt_enable = true;
+	host_reset      = false;
+	irq_pending     = false;
+	interrupt_enable= true;
 	interface_index = index;
-	device[0] = NULL;
-	device[1] = NULL;
-	base_io = 0;
-	select = 0;
-	alt_io = 0;
-	IRQ = -1;
+	device[0]       = NULL;
+	device[1]       = NULL;
+	base_io         = 0;
+	select          = 0;
+	alt_io          = 0;
+	IRQ             = -1;
 
 	i = section->Get_int("IDE IRQ");
 	if (i > 0 && i <= 15){
@@ -4271,14 +4273,14 @@ IDEController::IDEController(Section* configuration,unsigned char index):Module_
 									   "                   -- Base=0x%x\n"
 									   "                   -- Base=0x%x (ALT)\n\n", __LINE__, IRQ, base_io, alt_io);
 		#else
-			LOG_MSG("IDE: Register [ IRQ      = %d    ]\n"
-					"              [ E/A Base = 0x%x ]\n"
-				    "              [ E/A Base = 0x%x ]\n\n",IRQ, base_io, alt_io);
+			LOG_MSG(" IDE: Register [ IRQ      = %d   ]\n"
+					    "               [ E/A Base = 0x%x ]\n"
+				      "               [ E/A Base = 0x%x ]\n\n",IRQ, base_io, alt_io);
 		#endif
 	}
 	else {
 		if (IRQ < 0 || alt_io == 0 || base_io == 0)
-			LOG_MSG("IDE WARNING: Interface %u: Insufficient resources assigned by dosbox.conf, and no appropriate default resources for this interface.",index);
+			LOG_MSG(" IDE WARNING: Interface %u: Insufficient resources assigned by dosbox.conf, and no appropriate default resources for this interface.",index);
 	}
 }
 
@@ -4352,7 +4354,7 @@ void IDEController::register_isapnp() {
 			LOG_MSG("ISAPNP register failed\n");
 		*/
 	}else{
-			LOG_MSG("ISAPNP not registered\n");		
+			LOG_MSG(" IDE: ISAPNP not registered\n");		
 	}    
 }
 
@@ -4415,7 +4417,7 @@ static void ide_altio_w(Bitu port,Bitu val,Bitu iolen)
 
 	IDEController *ide = match_ide_controller(port);
 	if (ide == NULL) {
-		LOG_MSG("WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
+		LOG_MSG(" IDE: WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
 		return;
 	}
 
@@ -4461,7 +4463,7 @@ static Bitu ide_altio_r(Bitu port,Bitu iolen)
 	IDEDevice *dev;
 
 	if (ide == NULL) {
-		LOG_MSG("WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
+		LOG_MSG(" IDE: WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
 		return ~(0UL);
 	}
 
@@ -4494,7 +4496,7 @@ static Bitu ide_baseio_r(Bitu port,Bitu iolen)
 	Bitu ret = ~0ul;
 
 	if (ide == NULL) {
-		LOG_MSG("WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
+		LOG_MSG(" IDE: WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
 		return ~(0UL);
 	}
 
@@ -4549,7 +4551,7 @@ static Bitu ide_baseio_r(Bitu port,Bitu iolen)
 
 #if 0
     if (ide == idecontroller[1])
-        LOG_MSG("IDE: baseio read port %u ret %02x\n",(unsigned int)port,(unsigned int)ret);
+        LOG_MSG(" IDE: IDE: baseio read port %u ret %02x\n",(unsigned int)port,(unsigned int)ret);
 #endif
 
 	return ret;
@@ -4567,7 +4569,7 @@ static void ide_baseio_w(Bitu port,Bitu val,Bitu iolen)
 	IDEDevice *dev;
 
 	if (ide == NULL) {
-		LOG_MSG("WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
+		LOG_MSG(" IDE: WARNING: port read from I/O port not registered to IDE, yet callback triggered\n");
 		return;
 	}
 
@@ -4590,7 +4592,7 @@ static void ide_baseio_w(Bitu port,Bitu val,Bitu iolen)
 				return;
 			}
 			else {
-				LOG_MSG("W-%03X %02X BUSY DROP [DEV]\n",(int)(port+ide->base_io),(int)val);
+				LOG_MSG(" IDE: W-%03X %02X BUSY DROP [DEV]\n",(int)(port+ide->base_io),(int)val);
 				return;
 			}
 		}
@@ -4598,11 +4600,11 @@ static void ide_baseio_w(Bitu port,Bitu val,Bitu iolen)
 
 #if 0
     if (ide == idecontroller[1])
-        LOG_MSG("IDE: baseio write port %u val %02x\n",(unsigned int)port,(unsigned int)val);
+        LOG_MSG(" IDE: baseio write port %u val %02x\n",(unsigned int)port,(unsigned int)val);
 #endif
 
     if (port >= 1 && port <= 5 && dev && !dev->allow_writing) {
-        LOG_MSG("IDE WARNING: Write to port %u val %02x when device not ready to accept writing\n",
+        LOG_MSG(" IDE WARNING: Write to port %u val %02x when device not ready to accept writing\n",
             (unsigned int)port,(unsigned int)val);
     }
 
@@ -4680,7 +4682,7 @@ static void IDE_Init(Section* sec,unsigned char ide_interface) {
 		*/
 		init_ide = 1;
 	}
-	LOG_MSG("IDE: Register and Initializing Controller %u",ide_interface);	
+	LOG_MSG(" IDE: Register and Initializing Controller %u",ide_interface);	
 
     if (idecontroller[ide_interface] != NULL) {
         delete idecontroller[ide_interface];
@@ -4748,7 +4750,7 @@ void (*ide_inits[MAX_IDE_CONTROLLERS])(Section *) = {
 
 void IDE_Init() {
     //(void)sec;//UNUSED
-	LOG_MSG("Initializing IDE controllers");
+	LOG_MSG(" IDE: Initializing IDE controllers");
 	for (size_t i=0;i < MAX_IDE_CONTROLLERS;i++) ide_inits[i](control->GetSection(ide_names[i]));
 }
 

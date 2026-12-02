@@ -137,32 +137,23 @@ static void raster_fastfill(void* dest, INT32 scanline, const poly_extent* exten
 	*/
 #endif
 
-	/* ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
-	/*
-	 * Up/Down ScaleFactor to Calculate the 3DFX Screen against the actual Window/Fullscren Dosbox Screen Dimension
-	 */
-	static INLINE float ScaleFastFillY(GLsizei h, GLint y) {
-		for (int cy = ((y - 1) * ((double)h / (double)v->fbi.height) + (h / v->fbi.height)); cy <= (y * ((double)h / (double)v->fbi.height)); cy++)
-		{
-			return cy;
-		}
-		return 0;
-	}
-	static INLINE float ScaleFactorY(GLsizei h, GLint y) {
-		for (int cy = ((y - 1) * ((double)h / (double)v->fbi.height)); cy <= (y * ((double)h / (double)v->fbi.height)) - ((double)h / (double)v->fbi.height); cy++)
-		{
-			return cy;
-		}
-		return 0;
-	}
-	static INLINE float ScaleFactorX(GLsizei w, GLint x) {
-		for (int cx = ((x - 1) * ((double)w / (double)v->fbi.width) + ((double)w / (double)v->fbi.width)); cx <= (x * ((double)w / (double)v->fbi.width)); cx++)
-		{
-			return cx;
-			break;
-		}
-		return 0;
-	}
+  /* -----------------------------------------------------------------
+	Up/Down ScaleFactor to Calculate the 3DFX Screen against the actual 
+  Window/Fullscren Dosbox Screen Dimension
+  --------------------------------------------------------------------*/
+static INLINE float ScaleFactorY(GLsizei host_h, GLint voodoo_y) {
+    if (v->fbi.height <= 0) return (float)voodoo_y;
+    return ((float)voodoo_y * (float)host_h) / (float)v->fbi.height;
+}
+
+static INLINE float ScaleFactorX(GLsizei host_w, GLint voodoo_x) {
+    if (v->fbi.width <= 0) return (float)voodoo_x;
+    return ((float)voodoo_x * (float)host_w) / (float)v->fbi.width;
+}
+static INLINE float ScaleFastFillY(GLsizei host_h, GLint y)
+{
+    return ScaleFactorY(host_h, y);
+}
 
 /***************************************************************************
     RASTERIZER MANAGEMENT
@@ -217,8 +208,8 @@ void raster_generic(UINT32 TMUS, UINT32 TEXMODE0, UINT32 TEXMODE1, void* destbas
 			INT32 tempclip;
 
 			/* Y clipping buys us the whole scanline */
-			if (scry < (INT32)((v->reg[clipLowYHighY].u >> 16) & 0x3ff) ||
-				scry >= (INT32)(v->reg[clipLowYHighY].u & 0x3ff))
+			if (scry < (INT32)((v->reg[clipLowYHighY].u >> 16) & VOODOO_XY_MASK) ||
+				scry >= (INT32)(v->reg[clipLowYHighY].u & VOODOO_XY_MASK))
 			{
 				stats->pixels_in += stopx - startx;
 				stats->clip_fail += stopx - startx;
@@ -226,13 +217,13 @@ void raster_generic(UINT32 TMUS, UINT32 TEXMODE0, UINT32 TEXMODE1, void* destbas
 			}
 
 			/* X clipping */
-			tempclip = (v->reg[clipLeftRight].u >> 16) & 0x3ff;
+			tempclip = (v->reg[clipLeftRight].u >> 16) & VOODOO_XY_MASK;
 			if (startx < tempclip)
 			{
 				stats->pixels_in += tempclip - startx;
 				startx = tempclip;
 			}
-			tempclip = v->reg[clipLeftRight].u & 0x3ff;
+			tempclip = v->reg[clipLeftRight].u & VOODOO_XY_MASK;
 			if (stopx >= tempclip)
 			{
 				stats->pixels_in += stopx - tempclip;
@@ -698,6 +689,7 @@ void vGet_Configuration(void){
 			 pciH = extVoodoo.pciH;		 
 		}
 
+    sdlVoodoo.host_size_dirty = true;		// Wichtig!
 }
 	
 void init_fbi(voodoo_state *v, fbi_state *f, int fbmem)
@@ -1298,135 +1290,180 @@ INLINE INT32 round_coordinate(float value)
 	return result + (value - (float)result > 0.5f);
 }
 
-void poly_render_triangle(void* dest, poly_draw_scanline_func callback, const poly_vertex* v1, const poly_vertex* v2, const poly_vertex* v3, poly_extra_data* extra)
+/*
+  2026: optimierte Version von "poly_render_triangle"
+  - poly_extent* extent = new poly_extent; und delete extent; entfernt
+  Stattdessen eine normale Stack-Variable: poly_extent extent;
+  Der Callback bekommt und wird &extent übergeben
+*/
+void poly_render_triangle(void* dest, poly_draw_scanline_func callback,
+                          const poly_vertex* v1, const poly_vertex* v2, const poly_vertex* v3,
+                          poly_extra_data* extra)
 {
-	float dxdy_v1v2, dxdy_v1v3, dxdy_v2v3;
-	const poly_vertex* tv;
-	INT32 curscan, scaninc = 1;
+    float dxdy_v1v2, dxdy_v1v3, dxdy_v2v3;
+    const poly_vertex* tv;
+    INT32 curscan, scaninc = 1;
 
-	INT32 v1yclip, v3yclip;
-	INT32 v1y, v3y, v1x;
+    INT32 v1yclip, v3yclip;
+    INT32 v1y, v3y, v1x;
 
-	/* first sort by Y */
-	if (v2->y < v1->y)
-	{
-		tv = v1;
-		v1 = v2;
-		v2 = tv;
-	}
-	if (v3->y < v2->y)
-	{
-		tv = v2;
-		v2 = v3;
-		v3 = tv;
-		if (v2->y < v1->y)
-		{
-			tv = v1;
-			v1 = v2;
-			v2 = tv;
-		}
-	}
+    /* first sort by Y */
+    /*---------------------------------------------------------------------
+     * 1. Vertices nach Y-Koordinate sortieren (v1 = oben, v3 = unten)
+     *    Dadurch wird die Rasterisierung von oben nach unten einfacher.
+     *-------------------------------------------------------------------*/    
+    if (v2->y < v1->y)
+    {
+        tv = v1;
+        v1 = v2;
+        v2 = tv;
+    }
+    if (v3->y < v2->y)
+    {
+        tv = v2;
+        v2 = v3;
+        v3 = tv;
+        if (v2->y < v1->y)
+        {
+            tv = v1;
+            v1 = v2;
+            v2 = tv;
+        }
+    }
 
-	/* compute some integral X/Y vertex values */
-	v1x = round_coordinate(v1->x);
-	v1y = round_coordinate(v1->y);
-	v3y = round_coordinate(v3->y);
+    /* compute some integral X/Y vertex values */
+     /*---------------------------------------------------------------------
+     * 2. Ganzzahlige Pixel-Koordinaten berechnen
+     *    (round_coordinate rundet kaufmännisch auf die nächste ganze Zahl)
+     *-------------------------------------------------------------------*/
+    v1x = round_coordinate(v1->x);
+    v1y = round_coordinate(v1->y);
+    v3y = round_coordinate(v3->y);
 
-	/* clip coordinates */
-	v1yclip = v1y;
-	v3yclip = v3y;// + ((poly->flags & POLYFLAG_INCLUDE_BOTTOM_EDGE) ? 1 : 0);
-	if (v3yclip - v1yclip <= 0)
-		return;
+    /* clip coordinates */
+    /*---------------------------------------------------------------------
+     * 3. Vertikales Clipping
+     *    Wenn das Dreieck komplett außerhalb des sichtbaren Bereichs liegt
+     *    (oder eine Höhe von 0 hat), können wir sofort abbrechen.
+     *-------------------------------------------------------------------*/    
+    v1yclip = v1y;
+    v3yclip = v3y;
+    if (v3yclip - v1yclip <= 0)
+        return;
 
-	/* compute the slopes for each portion of the triangle */
-	dxdy_v1v2 = (v2->y == v1->y) ? 0.0f : (v2->x - v1->x) / (v2->y - v1->y);
-	dxdy_v1v3 = (v3->y == v1->y) ? 0.0f : (v3->x - v1->x) / (v3->y - v1->y);
-	dxdy_v2v3 = (v3->y == v2->y) ? 0.0f : (v3->x - v2->x) / (v3->y - v2->y);
+    /* compute the slopes for each portion of the triangle */
+    /*---------------------------------------------------------------------
+     * 4. Kantenslope berechnen (x/y)
+     *    Diese werden benötigt, um die linke und rechte Kante des
+     *    Dreiecks pro Scanline zu interpolieren.
+     *-------------------------------------------------------------------*/    
+    dxdy_v1v2 = (v2->y == v1->y) ? 0.0f : (v2->x - v1->x) / (v2->y - v1->y);
+    dxdy_v1v3 = (v3->y == v1->y) ? 0.0f : (v3->x - v1->x) / (v3->y - v1->y);
+    dxdy_v2v3 = (v3->y == v2->y) ? 0.0f : (v3->x - v2->x) / (v3->y - v2->y);
 
-	poly_extent* extent = new poly_extent;
-	int extnum = 0;
-	for (curscan = v1yclip; curscan < v3yclip; curscan += scaninc)
-	{
-		{
-			float fully = (float)(curscan + extnum) + 0.5f;
-			float startx = v1->x + (fully - v1->y) * dxdy_v1v3;
-			float stopx;
-			INT32 istartx, istopx;
+    // --- Optimierung: extent liegt jetzt auf dem Stack ---
+    /*---------------------------------------------------------------------
+     * 5. Extent-Struktur auf dem Stack anlegen
+     *    (vorher: new/delete ? jetzt deutlich schneller und leak-sicher)
+     *-------------------------------------------------------------------*/    
+    poly_extent extent;
 
-			/* compute the ending X based on which part of the triangle we're in */
-			if (fully < v2->y)
-				stopx = v1->x + (fully - v1->y) * dxdy_v1v2;
-			else
-				stopx = v2->x + (fully - v2->y) * dxdy_v2v3;
+    /*---------------------------------------------------------------------
+     * 6. Hauptschleife: Jede Scanline des Dreiecks abarbeiten
+     *-------------------------------------------------------------------*/
+    for (curscan = v1yclip; curscan < v3yclip; curscan += scaninc)
+    {
+        // Abtastposition in der Mitte des Pixels (wichtig für korrekte Rasterisierung)      
+        float fully = (float)curscan + 0.5f;
+        
+        // Linke Kante läuft immer von v1 nach v3
+        float startx = v1->x + (fully - v1->y) * dxdy_v1v3;
+        float stopx;
+        INT32 istartx, istopx;
 
-			/* clamp to full pixels */
-			istartx = round_coordinate(startx);
-			istopx = round_coordinate(stopx);
+        /* compute the ending X based on which part of the triangle we're in */
+        /* Rechte Kante:
+         * - Oberhalb von v2 -> Kante v1->v2
+         * - Unterhalb von v2 -> Kante v2->v3
+         */        
+        if (fully < v2->y)
+            stopx = v1->x + (fully - v1->y) * dxdy_v1v2;
+        else
+            stopx = v2->x + (fully - v2->y) * dxdy_v2v3;
 
-			/* force start < stop */
-			if (istartx > istopx)
-			{
-				INT32 temp = istartx;
-				istartx = istopx;
-				istopx = temp;
-			}
+        /* clamp to full pixels */
+        // Auf ganze Pixel runden
+        istartx = round_coordinate(startx);
+        istopx  = round_coordinate(stopx);
 
-			/* set the extent and update the total pixel count */
-			if (istartx >= istopx)
-				istartx = istopx = 0;
+        /* force start < stop */
+        // Sicherstellen, dass startx <= stopx gilt
+        if (istartx > istopx)
+        {
+            INT32 temp = istartx;
+            istartx = istopx;
+            istopx = temp;
+        }
 
-			extent->startx = istartx;
-			extent->stopx = istopx;
-			(callback)(dest, curscan, extent, extra);
-		}
-	}
+        /* set the extent */
+        // Extent für diese Scanline setzen
+        if (istartx >= istopx)
+        {
+          // Leere Scanline (sollte selten vorkommen)
+            extent.startx = 0;
+            extent.stopx  = 0;
+        }
+        else
+        {
+            extent.startx = istartx;
+            extent.stopx  = istopx;
+        }
 
-	delete extent;
+        // Eigentliche Pixelbearbeitung (Software-Rasterizer oder OpenGL-Callback)
+        (callback)(dest, curscan, &extent, extra);
+    }
 }
-
-
-
-void poly_render_triangle_custom(void *dest, int startscanline, int numscanlines, const poly_extent *extents, poly_extra_data *extra)
+/*---------------------------------------------------------
+ Optimierte poly_render_triangle_custom
+ - Keine new / delete mehr pro Triangle bzw. pro Fastfill-Block
+ - Weniger Heap-Fragmentierung
+ - Bessere Cache-Locality
+ - Geringeres Risiko von Memory-Leaks
+ - Spürbarer Gewinn besonders im Software-Rasterizer und bei vielen kleinen Dreiecken
+ ----------------------------------------------------------*/
+void poly_render_triangle_custom(void *dest, int startscanline, int numscanlines,
+                                 const poly_extent *extents, poly_extra_data *extra)
 {
-	INT32 curscan, scaninc;
-	INT32 v1yclip, v3yclip;
+    INT32 curscan;
+    INT32 v1yclip = startscanline;
+    INT32 v3yclip = startscanline + numscanlines;
 
-	v1yclip = startscanline;
-	v3yclip = startscanline + numscanlines;
+    if (v3yclip - v1yclip <= 0)
+        return;
 
-	if (v3yclip - v1yclip <= 0)
-		return;
+    // tri_work_unit jetzt auf dem Stack
+    tri_work_unit unit;
 
-	for (curscan = v1yclip; curscan < v3yclip; curscan += scaninc)
-	{
-		tri_work_unit *unit = new tri_work_unit;
-		int extnum=0;
+    for (curscan = v1yclip; curscan < v3yclip; curscan++)
+    {
+        const poly_extent *extent = &extents[curscan - startscanline];
+        INT32 istartx = extent->startx;
+        INT32 istopx  = extent->stopx;
 
-		/* determine how much to advance to hit the next bucket */
-		scaninc = 1;
+        /* force start < stop */
+        if (istartx > istopx)
+        {
+            INT32 temp = istartx;
+            istartx = istopx;
+            istopx = temp;
+        }
 
-		{
-			const poly_extent *extent = &extents[(curscan + extnum) - startscanline];
-			INT32 istartx = extent->startx, istopx = extent->stopx;
+        unit.extent[0].startx = (INT16)istartx;
+        unit.extent[0].stopx  = (INT16)istopx;
 
-			/* force start < stop */
-			if (istartx > istopx)
-			{
-				INT32 temp = istartx;
-				istartx = istopx;
-				istopx = temp;
-			}
-
-			/* set the extent and update the total pixel count */
-			unit->extent[extnum].startx = (INT16)istartx;
-			unit->extent[extnum].stopx = (INT16)istopx;
-			raster_fastfill(dest,curscan,extent,extra);
-		}
-		delete unit;
-	}
+        raster_fastfill(dest, curscan, extent, extra);
+    }
 }
-
-
 
 /*************************************
  *
@@ -1866,11 +1903,11 @@ void register_w(UINT32 offset, UINT32 data) {
 						h = sdlVoodoo.pciH;
 					}
 					*/
-					htotal 	= ((v->reg[hSync].u >> 16) & 0x3ff) + 1 + (v->reg[hSync].u & 0xff ) + 1;
+					htotal 	= ((v->reg[hSync].u >> 16) & VOODOO_XY_MASK) + 1 + (v->reg[hSync].u & 0xff ) + 1;
 					vtotal 	= ((v->reg[vSync].u >> 16) & 0xfff)     + (v->reg[vSync].u & 0xfff);
 					
-					hvis 	=  v->reg[videoDimensions].u        & 0x3ff;
-					vvis 	= (v->reg[videoDimensions].u >> 16) & 0x3ff;
+					hvis 	=  v->reg[videoDimensions].u        & VOODOO_XY_MASK;
+					vvis 	= (v->reg[videoDimensions].u >> 16) & VOODOO_XY_MASK;
 					
 					hbp	 	= (v->reg[backPorch].u & 0xff) + 2;
 					vbp 	= (v->reg[backPorch].u >> 16) & 0xff;			
@@ -2346,9 +2383,21 @@ void lfb_w(UINT32 offset, UINT32 data, UINT32 mem_mask)
 		return;
 	}
 
-	/* compute X,Y */
-	x = (offset << 0) & ((1 << 10) - 1);
-	y = (offset >> 10) & ((1 << 10) - 1) & 0x7ff;
+	/*
+    compute X,Y
+    x und y wird vom Treiber/Spiel geprüft ob es tatsächlich 10Bits sind.
+    Alte version:
+    ---------------------------------------------------
+    x = (offset << 0) & ((1 << 10) - 1);
+    y = (offset >> 10) & ((1 << 10) - 1) & 0x7ff;
+    ---------------------------------------------------
+    0xFFF (12 Bit (bis 4096)) oder 0xFFFF (65535) führt zu
+    Aufruf Fehler. (Hardware not Supportet oder Texture Unit Error)
+    
+    Sollte aus Spiele-Kompatibilität gründen bleiben bei 0x3FF(1023)
+  */  
+  x = (offset << 0 ) & 0x3FF;		// original 10-Bit
+  y = (offset >> 10) & 0x3FF;		// original 10-Bit
 
 	/* adjust the mask based on which half of the data is written */
 	if (!ACCESSING_BITS_0_15)
@@ -2407,7 +2456,7 @@ void lfb_w(UINT32 offset, UINT32 data, UINT32 mem_mask)
 		/* determine the screen Y */
 		scry = y;
 		if (LFBMODE_Y_ORIGIN(v->reg[lfbMode].u))
-			scry = (v->fbi.yorigin - y) & 0x3ff;
+			scry = (v->fbi.yorigin - y) & VOODOO_XY_MASK;
 
 		/* advance pointers to the proper row */
 		bufoffs = scry * v->fbi.rowpixels + x;
@@ -2481,7 +2530,7 @@ void lfb_w(UINT32 offset, UINT32 data, UINT32 mem_mask)
 		/* determine the screen Y */
 		scry = y;
 		if (FBZMODE_Y_ORIGIN(v->reg[fbzMode].u))
-			scry = (v->fbi.yorigin - y) & 0x3ff;
+			scry = (v->fbi.yorigin - y) & VOODOO_XY_MASK;
 
 		/* advance pointers to the proper row */
 		dest += scry * v->fbi.rowpixels;
@@ -2505,10 +2554,10 @@ void lfb_w(UINT32 offset, UINT32 data, UINT32 mem_mask)
 				/* apply clipping */
 				if (FBZMODE_ENABLE_CLIPPING(v->reg[fbzMode].u))
 				{
-					if (x < (INT32)((v->reg[clipLeftRight].u >> 16) & 0x3ff) ||
-						x >= (INT32)(v->reg[clipLeftRight].u & 0x3ff) ||
-						scry < (INT32)((v->reg[clipLowYHighY].u >> 16) & 0x3ff) ||
-						scry >= (INT32)(v->reg[clipLowYHighY].u & 0x3ff))
+					if (x < (INT32)((v->reg[clipLeftRight].u >> 16) & VOODOO_XY_MASK) ||
+						x >= (INT32)(v->reg[clipLeftRight].u & VOODOO_XY_MASK) ||
+						scry < (INT32)((v->reg[clipLowYHighY].u >> 16) & VOODOO_XY_MASK) ||
+						scry >= (INT32)(v->reg[clipLowYHighY].u & VOODOO_XY_MASK))
 					{
 						stats->pixels_in++;
 						stats->clip_fail++;
@@ -3084,7 +3133,7 @@ UINT32 register_r(UINT32 offset)
 UINT32 lfb_r(UINT32 offset)
 {
 	#if defined(C_DEBUG)		
-		//LOG(LOG_VOODOO,LOG_WARN)("Voodoo:read LFB offset %X", offset);
+		LOG(LOG_VOODOO,LOG_WARN)("Voodoo:read LFB offset %X", offset);
 	#endif
 	UINT16 *buffer;
 	UINT32 bufmax;
@@ -3092,28 +3141,26 @@ UINT32 lfb_r(UINT32 offset)
 	UINT32 data;
 	int x, y, scry;
 	UINT32 destbuf;
-
-	/* compute X,Y */
-
-	x = (offset << 1) & 0x3fe;
-	y = (offset >> 9) & 0x7ff;//& 0x7ff;//& 0x3ff;
+  
+	/*
+    compute X,Y
+    x und y wird vom Treiber/Spiel geprüft ob es tatsächlich 10Bits sind.
+    Alter code:
+    ---------------------------------------------------
+	  x = (offset << 1) & 0x3fe;
+	  y = (offset >> 9) & 0x7ff; //& 0x3ff;
+    ---------------------------------------------------
+    0xFFE (12 Bit (4094))/0xFFF (4095)) oder 0xFFFF (65535) führt zu
+    Aufruf Fehler (Video Hardware not Supportet oder D3D Texture Unit Error)
+    
+    Sollte aus Spiele-Kompatibilität gründen bleiben bei 0x3FE(1022)/0x3FF(1023)
+  */    
+  x = (offset << 1) & 0x3FE;		// original 10-Bit (gerade)
+  y = (offset >> 9) & 0x3FF;		// original 10-Bit
+  
 	//LOG(LOG_VOODOO,LOG_WARN)("%d", y);
 	//LOG_MSG("compute X,Y = %d,%d offset %X",x,y,offset >> 9);
 	
-	/*Geändert*/
-	//INT32 w = 0;
-	//INT32 h = 0;
-	//if (sdlVoodoo.fullscreen) {
-	//	w = sdlVoodoo.pciFSW;
-	//	h = sdlVoodoo.pciFSH;
-	//}
-	//else {
-	//	w = sdlVoodoo.pciW;
-	//	h = sdlVoodoo.pciH;
-	//}
-	//ScaleFactorY(h, y);
-	//ScaleFactorX(w, x);
-
 	/* select the target buffer */
 	destbuf = LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u);
 
@@ -3159,7 +3206,7 @@ UINT32 lfb_r(UINT32 offset)
 	scry = y;
 		
 	if (LFBMODE_Y_ORIGIN(v->reg[lfbMode].u)){
-		scry = ((int)v->fbi.yorigin - y) & 0x3ff;
+		scry = ((int)v->fbi.yorigin - y) & VOODOO_XY_MASK;
 		LOG_MSG("(int)v->fbi.yorigin - y %d", scry);
 	}
 
@@ -3470,10 +3517,10 @@ void voodoo_shutdown() {
 
 void fastfill(voodoo_state *v)
 {
-	int sx = (v->reg[clipLeftRight].u >> 16) & 0x3ff;
-	int ex = (v->reg[clipLeftRight].u >> 0) & 0x3ff;
-	int sy = (v->reg[clipLowYHighY].u >> 16) & 0x3ff;
-	int ey = (v->reg[clipLowYHighY].u >> 0) & 0x3ff;
+	int sx = (v->reg[clipLeftRight].u >> 16) & VOODOO_XY_MASK;
+	int ex = (v->reg[clipLeftRight].u >> 0) & VOODOO_XY_MASK;
+	int sy = (v->reg[clipLowYHighY].u >> 16) & VOODOO_XY_MASK;
+	int ey = (v->reg[clipLowYHighY].u >> 0) & VOODOO_XY_MASK;
 
 	/*Geändert*/
 	poly_extent extents[64*100];
@@ -3526,7 +3573,7 @@ void fastfill(voodoo_state *v)
 	/* fill in a block of extents */
 	extents[0].startx = sx;
 	extents[0].stopx = ex;
-	for (extnum = 1; (size_t)extnum < ARRAY_LENGTH(extents); extnum++)
+	for (extnum = 1; (size_t)extnum < ARRAY_LENGTH_VOODOO(extents); extnum++)
 		extents[extnum] = extents[0];
 
 	poly_extra_data *extra = new poly_extra_data;
@@ -3536,9 +3583,9 @@ void fastfill(voodoo_state *v)
 	} else {
 
 		/* iterate over blocks of extents */
-		for (y = sy; y < ey; y += (int)ARRAY_LENGTH(extents))
+		for (y = sy; y < ey; y += (int)ARRAY_LENGTH_VOODOO(extents))
 		{
-			int count = MIN(((size_t)(ey - y)), ARRAY_LENGTH(extents));
+			int count = MIN(((size_t)(ey - y)), ARRAY_LENGTH_VOODOO(extents));
 
 			extra->state = v;
 			memcpy(extra->dither, dithermatrix, sizeof(extra->dither));
@@ -3839,105 +3886,109 @@ static void setup_and_draw_triangle(voodoo_state *v)
 /*-------------------------------------------------
     triangle_create_work_item - finish triangle
     setup and create the work item
--------------------------------------------------*/
-
+ --------------------------------------------------
+    Optimierte triangle_create_work_item
+    - Keine new / delete mehr pro Triangle bzw. pro Fastfill-Block
+    - Weniger Heap-Fragmentierung, Bessere Cache-Locality
+    - Geringeres Risiko von Memory-Leaks
+    - Spürbarer Gewinn besonders im Software-Rasterizer und bei vielen kleinen Dreiecken    
+ --------------------------------------------------*/
 void triangle_create_work_item(voodoo_state *v, UINT16 *drawbuf, int texcount)
 {
-	poly_extra_data *extra = new poly_extra_data;
-	raster_info *info  = find_rasterizer(v, texcount);
-	poly_vertex vert[3];
+    // poly_extra_data jetzt auf dem Stack statt new/delete
+    poly_extra_data extra;
+    raster_info *info = find_rasterizer(v, texcount);
+    poly_vertex vert[3];
 
-	/* fill in the vertex data */
-	vert[0].x = (float)v->fbi.ax * (1.0f / 12.0f);
-	vert[0].y = (float)v->fbi.ay * (1.0f / 16.0f);
-	vert[1].x = (float)v->fbi.bx * (1.0f / 16.0f);
-	vert[1].y = (float)v->fbi.by * (1.0f / 16.0f);
-	vert[2].x = (float)v->fbi.cx * (1.0f / 16.0f);
-	vert[2].y = (float)v->fbi.cy * (1.0f / 16.0f);
+    /* fill in the vertex data */
+    vert[0].x = (float)v->fbi.ax * (1.0f / 16.0f);
+    vert[0].y = (float)v->fbi.ay * (1.0f / 16.0f);
+    vert[1].x = (float)v->fbi.bx * (1.0f / 16.0f);
+    vert[1].y = (float)v->fbi.by * (1.0f / 16.0f);
+    vert[2].x = (float)v->fbi.cx * (1.0f / 16.0f);
+    vert[2].y = (float)v->fbi.cy * (1.0f / 16.0f);
 
-	/* fill in the extra data */
-	extra->state = v;
-	extra->info = info;
+    /* fill in the extra data */
+    extra.state = v;
+    extra.info  = info;
 
-	/* fill in triangle parameters */
-	extra->ax = v->fbi.ax;
-	extra->ay = v->fbi.ay;
-	extra->startr = v->fbi.startr;
-	extra->startg = v->fbi.startg;
-	extra->startb = v->fbi.startb;
-	extra->starta = v->fbi.starta;
-	extra->startz = v->fbi.startz;
-	extra->startw = v->fbi.startw;
-	extra->drdx = v->fbi.drdx;
-	extra->dgdx = v->fbi.dgdx;
-	extra->dbdx = v->fbi.dbdx;
-	extra->dadx = v->fbi.dadx;
-	extra->dzdx = v->fbi.dzdx;
-	extra->dwdx = v->fbi.dwdx;
-	extra->drdy = v->fbi.drdy;
-	extra->dgdy = v->fbi.dgdy;
-	extra->dbdy = v->fbi.dbdy;
-	extra->dady = v->fbi.dady;
-	extra->dzdy = v->fbi.dzdy;
-	extra->dwdy = v->fbi.dwdy;
+    /* fill in triangle parameters */
+    extra.ax = v->fbi.ax;
+    extra.ay = v->fbi.ay;
+    extra.startr = v->fbi.startr;
+    extra.startg = v->fbi.startg;
+    extra.startb = v->fbi.startb;
+    extra.starta = v->fbi.starta;
+    extra.startz = v->fbi.startz;
+    extra.startw = v->fbi.startw;
+    extra.drdx = v->fbi.drdx;
+    extra.dgdx = v->fbi.dgdx;
+    extra.dbdx = v->fbi.dbdx;
+    extra.dadx = v->fbi.dadx;
+    extra.dzdx = v->fbi.dzdx;
+    extra.dwdx = v->fbi.dwdx;
+    extra.drdy = v->fbi.drdy;
+    extra.dgdy = v->fbi.dgdy;
+    extra.dbdy = v->fbi.dbdy;
+    extra.dady = v->fbi.dady;
+    extra.dzdy = v->fbi.dzdy;
+    extra.dwdy = v->fbi.dwdy;
 
-	/* fill in texture 0 parameters */
-	if (texcount > 0)
-	{
-		extra->starts0 = v->tmu[0].starts;
-		extra->startt0 = v->tmu[0].startt;
-		extra->startw0 = v->tmu[0].startw;
-		extra->ds0dx = v->tmu[0].dsdx;
-		extra->dt0dx = v->tmu[0].dtdx;
-		extra->dw0dx = v->tmu[0].dwdx;
-		extra->ds0dy = v->tmu[0].dsdy;
-		extra->dt0dy = v->tmu[0].dtdy;
-		extra->dw0dy = v->tmu[0].dwdy;
-		extra->lodbase0 = prepare_tmu(&v->tmu[0]);
+    /* fill in texture 0 parameters */
+    if (texcount > 0)
+    {
+        extra.starts0 = v->tmu[0].starts;
+        extra.startt0 = v->tmu[0].startt;
+        extra.startw0 = v->tmu[0].startw;
+        extra.ds0dx = v->tmu[0].dsdx;
+        extra.dt0dx = v->tmu[0].dtdx;
+        extra.dw0dx = v->tmu[0].dwdx;
+        extra.ds0dy = v->tmu[0].dsdy;
+        extra.dt0dy = v->tmu[0].dtdy;
+        extra.dw0dy = v->tmu[0].dwdy;
+        extra.lodbase0 = prepare_tmu(&v->tmu[0]);
 
-		/* fill in texture 1 parameters */
-		if (texcount > 1)
-		{
-			extra->starts1 = v->tmu[1].starts;
-			extra->startt1 = v->tmu[1].startt;
-			extra->startw1 = v->tmu[1].startw;
-			extra->ds1dx = v->tmu[1].dsdx;
-			extra->dt1dx = v->tmu[1].dtdx;
-			extra->dw1dx = v->tmu[1].dwdx;
-			extra->ds1dy = v->tmu[1].dsdy;
-			extra->dt1dy = v->tmu[1].dtdy;
-			extra->dw1dy = v->tmu[1].dwdy;
-			extra->lodbase1 = prepare_tmu(&v->tmu[1]);
-		}
-	}
+        /* fill in texture 1 parameters */
+        if (texcount > 1)
+        {
+            extra.starts1 = v->tmu[1].starts;
+            extra.startt1 = v->tmu[1].startt;
+            extra.startw1 = v->tmu[1].startw;
+            extra.ds1dx = v->tmu[1].dsdx;
+            extra.dt1dx = v->tmu[1].dtdx;
+            extra.dw1dx = v->tmu[1].dwdx;
+            extra.ds1dy = v->tmu[1].dsdy;
+            extra.dt1dy = v->tmu[1].dtdy;
+            extra.dw1dy = v->tmu[1].dwdy;
+            extra.lodbase1 = prepare_tmu(&v->tmu[1]);
+        }
+    }
 
-	extra->texcount			= (unsigned int)texcount;
-	extra->r_fbzColorPath	= v->reg[fbzColorPath].u;
-	extra->r_fbzMode		= v->reg[fbzMode].u;
-	extra->r_alphaMode		= v->reg[alphaMode].u;
-	extra->r_fogMode		= v->reg[fogMode].u;
-	extra->r_textureMode0	= (INT32)v->tmu[0].reg[textureMode].u;
+    extra.texcount        = (unsigned int)texcount;
+    extra.r_fbzColorPath  = v->reg[fbzColorPath].u;
+    extra.r_fbzMode       = v->reg[fbzMode].u;
+    extra.r_alphaMode     = v->reg[alphaMode].u;
+    extra.r_fogMode       = v->reg[fogMode].u;
+    extra.r_textureMode0  = (INT32)v->tmu[0].reg[textureMode].u;
 
-	if (v->tmu[1].ram != NULL) extra->r_textureMode1 = (INT32)v->tmu[1].reg[textureMode].u;
+    if (v->tmu[1].ram != NULL)
+        extra.r_textureMode1 = (INT32)v->tmu[1].reg[textureMode].u;
 
-	info->polys++;
+    info->polys++;
 
-	if (palette_changed && v->ogl && v->active) {
-		voodoo_ogl_invalidate_paltex();
-		palette_changed = false;
-	}
+    if (palette_changed && v->ogl && v->active) {
+        voodoo_ogl_invalidate_paltex();
+        palette_changed = false;
+    }
 
-	if (v->ogl && v->active) {
-		if (extra->info==NULL)  {
-			delete extra;
-			return;
-		}
-		voodoo_ogl_draw_triangle(extra);
-	} else {
-		poly_render_triangle(drawbuf, info->callback, &vert[0], &vert[1], &vert[2], extra);
-	}
+    if (v->ogl && v->active) {
+        if (extra.info == NULL)
+            return;
 
-	delete extra;
+        voodoo_ogl_draw_triangle(&extra);
+    } else {
+        poly_render_triangle(drawbuf, info->callback, &vert[0], &vert[1], &vert[2], &extra);
+    }
 }
 
 /***************************************************************************
@@ -4105,10 +4156,12 @@ void voodoo_vblank_flush(void) {
 
 void voodoo_set_window(void) {
 	
-	if (v->ogl && v->active) {					
+	if (v->ogl && v->active) {		
 		voodoo_ogl_set_window(v);
 	}
+  sdlVoodoo.host_size_dirty = true;		// zur Sicherheit auch hier (siehe in voodoo_ogl_set_window(...))
 }
+
 
 void voodoo_leave(void) {
 	if (v->ogl) {
@@ -4133,7 +4186,8 @@ void voodoo_activate(void) {
 			bVoodooOpen = false;
 			LOG_MSG("VOODOO: Acceleration Disabled");
 		}
-	}	
+	}  
+  sdlVoodoo.host_size_dirty = true;		// Nach Aktivierung Cache aktualisieren
 }
 
 void voodoo_update_dimensions(void) {

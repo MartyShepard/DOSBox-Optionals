@@ -555,8 +555,8 @@ public:
 						KEYBOARD_AddKey(KBD_printscreen, true);
 						KEYBOARD_AddKey(KBD_printscreen, false);					
 						return 1;
-					 default:
-						 LOG_MSG("[%d] Key Pressed: ", p->vkCode);
+					 //default:
+           //LOG_MSG("Key Pressed: [%d]", p->vkCode);
 					}
 				 
 				 

@@ -20,8 +20,8 @@
  *
  */
 
-#include <sdl.h>
-#include <sdl_version.h>
+#include "SDL2/SDL.h"
+#include "SDL2/sdl_version.h"
 
 #define Revision 4476
 

@@ -150,13 +150,16 @@ void mem_writew(PhysPt pt,Bit16u val);
 void mem_writed(PhysPt pt,Bit32u val);
 
 static INLINE void phys_writeb(PhysPt addr,Bit8u val) {
-	host_writeb(MemBase+addr,val);
+	return host_writeb(MemBase+addr,val);
 }
 static INLINE void phys_writew(PhysPt addr,Bit16u val){
-	host_writew(MemBase+addr,val);
+	return host_writew(MemBase+addr,val);
 }
 static INLINE void phys_writed(PhysPt addr,Bit32u val){
-	host_writed(MemBase+addr,val);
+    /*if (addr == 0x04F29180) {
+        LOG_MSG("MEM.h !!! phys_writed to PTE 04F29180 = %08X", val);
+    }*/ 
+	return host_writed(MemBase+addr,val);
 }
 
 static INLINE Bit8u phys_readb(PhysPt addr) {
@@ -166,7 +169,12 @@ static INLINE Bit16u phys_readw(PhysPt addr){
 	return host_readw(MemBase+addr);
 }
 static INLINE Bit32u phys_readd(PhysPt addr){
-	return host_readd(MemBase+addr);
+	  return host_readd(MemBase+addr);
+    /*Bit32u val = host_readd(MemBase+addr);
+    if (addr == 0x04F29180) {
+        LOG_MSG("MEM.h !!! phys_readd  PTE 04F29180 = %08X", val);
+    }
+    return val;*/
 }
 
 /* These don't check for alignment, better be sure it's correct */

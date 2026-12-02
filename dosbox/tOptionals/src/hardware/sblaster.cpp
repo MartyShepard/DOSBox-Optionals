@@ -1154,7 +1154,8 @@ static void DSP_DoDMATransfer(DMA_MODES mode,Bitu freq,bool autoinit, bool stere
 	if (sb.dma.stereo) 		
 		/* sb.dma.mul*=2; */
 		/* changed */
-		sb.dma.mul*=4.225f;
+		//sb.dma.mul*=4.225f;
+    sb.dma.mul*=2;
 	
 	sb.dma.rate=(sb.dma_dac_srcrate*sb.dma.mul) >> SB_SH;
 	sb.dma.min=((Bitu)sb.dma.rate*(Bitu)(sb.min_dma_user >= 0 ? sb.min_dma_user : /*default*/3))/1000u;
@@ -1278,10 +1279,7 @@ static void DSP_PrepareDMA_Old(DMA_MODES mode,bool autoinit,bool sign,bool hispe
 		/* Changed */
 		
 		if ( sb.goldplay )
-			sb.freq = (256000000ul / (65536ul - ((unsigned long)final_tc << 8ul)));
-		else
-			sb.freq = (384000000ul / (65536ul - ((unsigned long)final_tc << 8ul)));
-		
+      sb.freq = (256000000ul / (65536ul - ((unsigned long)final_tc << 8ul)));		
     }
     else
 	{
@@ -2519,8 +2517,7 @@ static void DSP_ChangeStereo(bool stereo) {
 	{
         sb.chan->SetFreq(sb.freq/2);
 				
-		/* sb.dma.mul*=2; */
-		sb.dma.mul*=4.225f;
+		sb.dma.mul*=2;
 		sb.dma.rate=(sb.freq*sb.dma.mul) >> SB_SH;
 		sb.dma.min=((Bitu)sb.dma.rate*(Bitu)(sb.min_dma_user >= 0 ? sb.min_dma_user : /*default*/3))/1000u;
 	
@@ -2529,8 +2526,7 @@ static void DSP_ChangeStereo(bool stereo) {
 	{
 		
 		sb.chan->SetFreq(sb.freq);
-		/* sb.dma.mul/=2; */
-		sb.dma.mul*=4.225f;
+		sb.dma.mul/=2;
 		sb.dma.rate=(sb.freq*sb.dma.mul) >> SB_SH;
 		sb.dma.min=((Bitu)sb.dma.rate*(Bitu)(sb.min_dma_user >= 0 ? sb.min_dma_user : /*default*/3))/1000;
 	}

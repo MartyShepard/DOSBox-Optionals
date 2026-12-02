@@ -128,6 +128,8 @@ void INT33_StartUp(void);
 void INT13_StartUp(void);
 
 bool BIOS_AddKeyToBuffer(Bit16u code);
+bool BIOS_Keyboard_Pending(void);
+bool BIOS_Keyboard_GetKey(Bit16u &code);
 
 void INT10_ReloadRomFonts();
 

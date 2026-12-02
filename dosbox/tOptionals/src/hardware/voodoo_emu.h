@@ -129,6 +129,11 @@ struct SDL_Block_Voodoo {
 	SDL_Window   *surface;
 	SDL_Window   *Dosbox_Surface;
 	
+  /* ---- */
+  int  cached_host_w;
+  int  cached_host_h;
+  bool host_size_dirty;  
+    
 	struct {
 		SDL_GLContext GLContext;
 		int 	minFilter;
@@ -172,8 +177,8 @@ struct SDL_Block_Voodoo {
 		bool  voodoo_aspect;
 		bool  voodoo_aspect_Save;
 		bool  sh_FbzcpCca_Sw2;		
-		bool  bLFBFixBack;
-		bool  bLFBFixFrnt;
+		//bool  bLFBFixBack;
+		//bool  bLFBFixFrnt;
 		bool  bLFBDebugLg;
 		
 		float Anisotropic_Level;		
@@ -197,6 +202,7 @@ struct SDL_Block_Voodoo {
 
 		int a_ClipLowYHigh; /*Obsolete*/
 		int n_ClipLowYHigh; /*Obsolete*/
+      
 	}opengl;
 	
 	Uint32 ScreenType;

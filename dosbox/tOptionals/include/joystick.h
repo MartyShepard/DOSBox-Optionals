@@ -18,20 +18,13 @@
 
 #ifndef DOSBOX_JOYSTICK_H
 #define DOSBOX_JOYSTICK_H
-void JOYSTICK_Enable(Bitu which,bool enabled);
-
-void JOYSTICK_Button(Bitu which,Bitu num,bool pressed);
-
-void JOYSTICK_Move_X(Bitu which,float x);
-
-void JOYSTICK_Move_Y(Bitu which,float y);
-
-bool JOYSTICK_IsEnabled(Bitu which);
-
-bool JOYSTICK_GetButton(Bitu which, Bitu num);
-
+void  JOYSTICK_Enable(Bitu which,bool enabled);
+void  JOYSTICK_Button(Bitu which,Bitu num,bool pressed);
+void  JOYSTICK_Move_X(Bitu which,float x);
+void  JOYSTICK_Move_Y(Bitu which,float y);
+bool  JOYSTICK_IsEnabled(Bitu which);
+bool  JOYSTICK_GetButton(Bitu which, Bitu num);
 float JOYSTICK_GetMove_X(Bitu which);
-
 float JOYSTICK_GetMove_Y(Bitu which);
 
 enum JoystickType {
@@ -49,7 +42,8 @@ enum JoystickType {
 	JOY_CAPCOM,
 	JOY_INTER6,
 	JOY_FCSII,
-	JOY_WHEEL
+	JOY_WHEEL,
+  JOY_PSXSTYLE
 };
 
 enum HostControlType {

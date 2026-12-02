@@ -49,6 +49,9 @@
 /* Enable dumping of OSCE training data */
 /* #undef ENABLE_OSCE_TRAINING_DATA */
 
+/* Enable PFA */
+/* #undef ENABLE_PFA */
+
 /* Scalable quality extension */
 /* #undef ENABLE_QEXT */
 
@@ -69,9 +72,6 @@
 
 /* Define to 1 if you have the <alloca.h> header file. */
 /* #undef HAVE_ALLOCA_H */
-
-/* NE10 library is installed on host. Make sure it is on target! */
-/* #undef HAVE_ARM_NE10 */
 
 /* Define to 1 if you have the <dlfcn.h> header file. */
 /* #undef HAVE_DLFCN_H */

@@ -161,8 +161,13 @@ isoDrive::isoDrive(char driveLetter, const char *fileName, Bit8u mediaid, int &e
 
 	if (!error) {
 		if (loadImage(/*fileName*/)) {
+      /*
 			strcpy(info, "isoDrive ");
 			strcat(info, fileName);
+      */
+      // Sicher – maximal 255 Zeichen + Nullterminator
+      snprintf(info, sizeof(info), "isoDrive %s", fileName);
+      
 			this->driveLetter = driveLetter;
 			this->mediaid = mediaid;
 			char buffer[32] = { 0 };
@@ -170,8 +175,13 @@ isoDrive::isoDrive(char driveLetter, const char *fileName, Bit8u mediaid, int &e
 			Set_Label(buffer,discLabel,true);
 
 		} else if (CDROM_Interface_Image::images[subUnit]->HasDataTrack() == false) { //Audio only cdrom
+      /*
 			strcpy(info, "isoDrive ");
 			strcat(info, fileName);
+      */
+      // Sicher – maximal 255 Zeichen + Nullterminator
+      snprintf(info, sizeof(info), "isoDrive %s", fileName);
+
 			this->driveLetter = driveLetter;
 			this->mediaid = mediaid;
 			char buffer[32] = { 0 };
@@ -190,8 +200,8 @@ isoDrive::~isoDrive() { }
 
 void isoDrive::setFileName(const char* fileName) {
 	safe_strncpy(this->fileName, fileName, CROSS_LEN);
-	strcpy(info, "isoDrive ");
-	strcat(info, fileName);
+  // Sicher – maximal 255 Zeichen + Nullterminator
+  snprintf(info, sizeof(info), "isoDrive %s", fileName);
 }
 
 int isoDrive::UpdateMscdex(char driveLetter, const char* path, Bit8u& subUnit) {

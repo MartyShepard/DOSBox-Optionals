@@ -420,37 +420,39 @@ public:
 		else if (!_stricmp(type,"capcom"))  joytype = JOY_CAPCOM;
 		else if (!_stricmp(type,"inter6"))  joytype = JOY_INTER6;
 		else if (!_stricmp(type,"fcs2"))    joytype = JOY_FCSII;
-		else if (!_stricmp(type,"wheel"))    joytype = JOY_WHEEL;
+		else if (!_stricmp(type,"wheel"))   joytype = JOY_WHEEL;
+		else if (!_stricmp(type,"psx"))     joytype = JOY_PSXSTYLE;    
 		
 		else joytype = JOY_AUTO;
 
 		
 		const char * host = section->Get_string("joystickhost");
-		if (!_stricmp(host,"default"))      HostCtrlType = HOSTJOY_DEFAULT;
-		else if (!_stricmp(host,"saitekx45"))   HostCtrlType = HOSTJOY_SAITEKX45;
-		else if (!_stricmp(host,"lgex3dpro"))   HostCtrlType = HOSTJOY_LEXT3DPRO;
-		else if (!_stricmp(host,"tfhotasone"))   HostCtrlType = HOSTJOY_TFLIGHTHO;
-		else if (!_stricmp(host,"ldriveforcepro"))   HostCtrlType = HOSTJOY_LDRIVINGF;
+		if (!_stricmp(host,"default"))            HostCtrlType = HOSTJOY_DEFAULT;
+		else if (!_stricmp(host,"saitekx45"))     HostCtrlType = HOSTJOY_SAITEKX45;
+		else if (!_stricmp(host,"lgex3dpro"))     HostCtrlType = HOSTJOY_LEXT3DPRO;
+		else if (!_stricmp(host,"tfhotasone"))    HostCtrlType = HOSTJOY_TFLIGHTHO;
+		else if (!_stricmp(host,"ldriveforcepro"))HostCtrlType = HOSTJOY_LDRIVINGF;
 		else HostCtrlType = HOSTJOY_DEFAULT;
 		
 		JoystickInvertY[0] = section->Get_bool("invertyaxis1");
 		JoystickInvertY[1] = section->Get_bool("invertyaxis2");
 		JoystickInvertY[3] = section->Get_bool("invertyaxia3");
+    
 		bool timed = section->Get_bool("timed");
 		if (timed) {
-			ReadHandler.Install(0x201,read_p201_timed,IO_MB);
+			ReadHandler.Install (0x201,read_p201_timed,IO_MB);
 			WriteHandler.Install(0x201,write_p201_timed,IO_MB);
 		} else {
-			ReadHandler.Install(0x201,read_p201,IO_MB);
+			ReadHandler.Install (0x201,read_p201,IO_MB);
 			WriteHandler.Install(0x201,write_p201,IO_MB);
 		}
 
 		autofire = section->Get_bool("autofire");
-		swap34 = section->Get_bool("swap34");
+		swap34   = section->Get_bool("swap34");
+    
 		button_wrapping_enabled = section->Get_bool("buttonwrap");
-		stick[0].xtick = stick[0].ytick = stick[1].xtick =
-		                 stick[1].ytick = PIC_FullIndex();
-		stick[0].xpos = stick[0].ypos = stick[1].xpos = stick[1].ypos = 0.0f;
+		stick[0].xtick = stick[0].ytick = stick[1].xtick = stick[1].ytick = PIC_FullIndex();
+		stick[0].xpos  = stick[0].ypos  = stick[1].xpos  = stick[1].ypos = 0.0f;
 		stick[0].transformed = false;
 
 
@@ -477,7 +479,8 @@ public:
 			}
 			break;
 			case JOY_CHVP:
-			case JOY_CHGS:			
+			case JOY_CHGS:		
+			case JOY_PSXSTYLE:   
 			{
 				nJoyButtons = 10;
 			}

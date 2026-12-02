@@ -27,7 +27,7 @@
 #include "cpu.h"
 #include "video.h"
 #include "pic.h"
-#include "cpu.h"
+#include "paging.h"
 #include "ide.h"
 #include "isa.h"
 #include "callback.h"
@@ -160,6 +160,12 @@ bool ticksLocked;
 void increaseticks();
 bool mono_cga=false;
 
+bool CDRomBootAssign = false;      // /* cdrom_mounted_for_boot */ true = es wurde ein CD-ROM gemountet
+char CDRomBootDrive  = 0;          // /* cdrom_boot_drive */ z. B. 'E'
+bool CDRomIsElTorito = false;      // /* cdrom_is_el_torito */ true = bootfähig
+unsigned long CDRomElToritoBase = 0; 
+unsigned long CDRomElTMediaType = 0;
+
 scrollhack pinhack;
 void parsetriggerrange (const char*&range,int &min, int &max, char delim) { // PINHACK stuff
 	char* range_delim = const_cast<char*>(strchr(range,delim));
@@ -180,6 +186,62 @@ const char* GFX_Type="Not Specified";
 
 extern void GFX_SetTitle(Bit32s cycles,int frameskip,bool paused);
 
+  static Bitu Normal_Loop(void) {
+    Bits ret;
+    while (1) {
+      if (PIC_RunQueue()) {
+        /*        
+        try {
+          dosbox_allow_nonrecursive_page_fault = true;*/
+          ret = (*cpudecoder)();
+          /*dosbox_allow_nonrecursive_page_fault = false;
+        }
+        catch (const GuestPageFaultException & pf) {
+          dosbox_allow_nonrecursive_page_fault = false;*/
+          //PAGING_ClearTLB();			// sehr wichtig!
+          //paging.cr2 = pf.lin_addr;
+          //CPU_Exception(EXCEPTION_PF, pf.faultcode);
+/*
+          ret = 0;
+        }
+        catch (const std::exception & e) {
+          dosbox_allow_nonrecursive_page_fault = false;
+          LOG_MSG("std::exception in Normal_Loop: %s", e.what());
+          ret = 0;
+        }
+        catch (...) {
+          dosbox_allow_nonrecursive_page_fault = false;
+          LOG_MSG("Unknown exception in Normal_Loop!");
+          ret = 0;
+        }
+        */      
+        if (GCC_UNLIKELY(ret < 0))
+          return 1;
+        
+        if (ret > 0) {
+          if (GCC_UNLIKELY(ret >= CB_MAX))
+            return 0;
+          
+          Bitu blah = (*CallBack_Handlers[ret])();
+          if (GCC_UNLIKELY(blah))
+            return blah;
+        }
+  #if defined(C_DEBUG)
+        if (DEBUG_ExitLoop()) return 0;
+  #endif
+      } else {
+        GFX_Events();
+        if (ticksRemain > 0) {
+          TIMER_AddTick();
+          ticksRemain--;
+        } else {
+          increaseticks();
+          return 0;
+        }
+      }
+    }
+  }
+/*
 static Bitu Normal_Loop(void) {
 	Bits ret;
 	while (1) {
@@ -202,7 +264,7 @@ static Bitu Normal_Loop(void) {
 			} else {increaseticks();return 0;}
 		}
 	}
-}
+}*/
 
 //For trying other delays
 #define wrap_delay(a) SDL_Delay(a)
@@ -2171,41 +2233,41 @@ void DOSBOX_Init(void) {
 	secprop->AddInitFunction(&INT10_Init);
 	secprop->AddInitFunction(&MOUSE_Init); //Must be after int10 as it uses CurMode
 	secprop->AddInitFunction(&JOYSTICK_Init,true);
-	const char* joytypes[] = { "auto", "2axis", "4axis", "4axis_2", "fcs", "fcslw", "ch", "chvp", "chgs", "qshot6", "capcom", "inter6", "wheel","none",0};
+	const char* joytypes[] = { "auto", "2axis", "4axis", "4axis_2", "fcs", "fcslw", "ch", "chvp", "chgs", "qshot6", "capcom", "inter6", "wheel","psx","none",0};
 	Pstring = secprop->Add_string("joysticktype",Property::Changeable::WhenIdle,"4axis");
 	Pstring->Set_values(joytypes);
 	Pstring->Set_help(      "================================================================================================\n"
 	                        "Type of joystick to emulate: auto (default)\n"
-		                    "    2axis  : Supports two joysticks [Axes: 2, Buttons: 2]\n"
-		                    "    4axis  : Supports one joystick  [Axes: 4, Buttons: 4] (First  joystick used)\n"
-		                    "    4axis_2: Supports one joystick  [Axes: 4, Buttons: 4] (Second joystick used)\n"
-							"    qshot6 : QuickShot6 Windows Pad [Axes: 2, Buttons: 6]\n"
-							"    capcom : Capcom 6 Button (DOS)  [Axes: 2, Buttons: 6]\n"
-                            "    inter6 : InterACT PcPad (Pro)   [Axes: 2, Buttons: 6]\n"							
-		                    "    fcs    : Thrustmaster           [Axes: 3, Buttons: 4]\n"
-		                    "    fcslw  : Thrustmaster, Throttle [Axes: 3, Buttons: 4]\n"							
-		                    "    ch     : CH Flightstick         [Axes: 4, Buttons: 6]\n"
-							"    chvp   : CH Virtual Pilot Pro   [Axes: 6, Buttons:10]\n"							
-							"             For Saitek Flight Systems or XInput on Host in Combination with Win9x CH Drivers\n"
-							"             CH Virtual Pilot/ CH Flight Stick Pro\n"
-							"    chgs   : CH Gamestick 1.4       [Axes: 6, Buttons:10]\n"							
-							"             For XBox, F710 Controller on Host in Combination with Win9x CH GSC14 Drivers\n"
-							"    wheel  : Driving Wheel          [Axes: 4, Buttons:4]\n"
-		                    "    none   : Disable joystick(s) Emulation\n"
-		                    "    auto   : Chooses emulation depending on real joystick(s).\n"
-		                    "(Remember to reset/ delete DOSBox's mapperfile if you saved it earlier)");
+                          "    2axis  : Supports two joysticks [Axes: 2, Buttons: 2]\n"
+                          "    4axis  : Supports one joystick  [Axes: 4, Buttons: 4] (First  joystick used)\n"
+                          "    4axis_2: Supports one joystick  [Axes: 4, Buttons: 4] (Second joystick used)\n"
+                          "    qshot6 : QuickShot6 Windows Pad [Axes: 2, Buttons: 6]\n"
+                          "    capcom : Capcom 6 Button (DOS)  [Axes: 2, Buttons: 6]\n"
+                          "    inter6 : InterACT PcPad (Pro)   [Axes: 2, Buttons: 6]\n"							
+                          "    fcs    : Thrustmaster           [Axes: 3, Buttons: 4]\n"
+                          "    fcslw  : Thrustmaster, Throttle [Axes: 3, Buttons: 4]\n"							
+                          "    ch     : CH Flightstick         [Axes: 4, Buttons: 6]\n"
+                          "    chvp   : CH Virtual Pilot Pro   [Axes: 6, Buttons:10]\n"							
+                          "             For Saitek Flight Systems or XInput on Host in Combination with Win9x CH Drivers\n"
+                          "             CH Virtual Pilot/ CH Flight Stick Pro\n"
+                          "    chgs   : CH Gamestick 1.4       [Axes: 6, Buttons:10]\n"							
+                          "             For XBox, F710 Controller on Host in Combination with Win9x CH GSC14 Drivers\n"
+                          "    wheel  : Driving Wheel          [Axes: 4, Buttons:4]\n"
+                          "    none   : Disable joystick(s) Emulation\n"
+                          "    auto   : Chooses emulation depending on real joystick(s).\n"
+                          "(Remember to reset/ delete DOSBox's mapperfile if you saved it earlier)");
 
 	const char* hosttypes[] = { "default", "saitekx45", "lgex3dpro","tfhotasone" ,"ldriveforcepro",0};
 	Pstring = secprop->Add_string("joystickhost",Property::Changeable::WhenIdle,"default");
 	Pstring->Set_values(hosttypes);
 	Pstring->Set_help(      "================================================================================================\n"
 	                        "Specifed Type of joystick on your Host System in Combination with chvp\n"
-							"It Changes the Axes Values for Rudder /Pedals/ Throttle Axes\n"
-		                    "    default       : The Standard and default\n"
-		                    "    SaitekX45     : Using Saitek-X45 Specs (Same are Default)\n"
-		                    "    LgEx3DPro     : Using Logitech 3D Pro\n"
-							"    ldriveforcepro: Using Logitech Driving Force (Pro)\n"
-							"    TFHotasOne    : Using Thrustmaster Flight Hotas One");
+                          "It Changes the Axes Values for Rudder /Pedals/ Throttle Axes\n"
+                          "    default       : The Standard and default\n"
+                          "    SaitekX45     : Using Saitek-X45 Specs (Same are Default)\n"
+                          "    LgEx3DPro     : Using Logitech 3D Pro\n"
+                          "    ldriveforcepro: Using Logitech Driving Force (Pro)\n"
+                          "    TFHotasOne    : Using Thrustmaster Flight Hotas One");
 							
 	Pbool = secprop->Add_bool("timed",Property::Changeable::WhenIdle,false);		
 	Pbool->Set_help(        "================================================================================================\n"
@@ -2226,8 +2288,8 @@ void DOSBOX_Init(void) {
 
 	Pbool = secprop->Add_bool("circularinput",Property::Changeable::WhenIdle,false);
 	Pbool->Set_help(        "================================================================================================\n"
-							"enable translation of circular input to square output.\n"
-							"Try enabling this if your left analog stick can only move in a circle.");
+                          "enable translation of circular input to square output.\n"
+                          "Try enabling this if your left analog stick can only move in a circle.");
 
 	Pint = secprop->Add_int("deadzone",Property::Changeable::WhenIdle,10);
 	Pint->SetMinMax(0,100);

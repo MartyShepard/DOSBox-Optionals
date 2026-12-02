@@ -298,6 +298,7 @@ struct PagingBlock {
 	} links;
 	Bit32u		firstmb[LINK_START];
 	bool		enabled;
+  bool		wp;
 };
 
 extern PagingBlock paging; 

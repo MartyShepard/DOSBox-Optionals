@@ -2411,18 +2411,26 @@ public:
 		LOG_MSG("CPU : Current Cycle Type = %s\n",(const char*)p->GetSection()->Get_string("type"));
 		
 		if (type=="max") {
-			CPU_CycleMax=0;
-			CPU_CyclePercUsed=100;
-			CPU_CycleAutoAdjust=true;
-			CPU_CycleLimit=-1;
-			for (Bitu cmdnum=1; cmdnum<=cmd.GetCount(); cmdnum++) {
+      
+			CPU_CycleMax        = 0;
+			CPU_CyclePercUsed   = 100;
+			CPU_CycleAutoAdjust = true;
+			CPU_CycleLimit      = -1;
+			
+      for (Bitu cmdnum=1; cmdnum<=cmd.GetCount(); cmdnum++) {
 				if (cmd.FindCommand(cmdnum,str)) {
+          
 					if (str.find('%')==str.length()-1) {
+            
 						str.erase(str.find('%'));
 						int percval=0;
 						std::istringstream stream(str);
+            
 						stream >> percval;
-						if ((percval>0) && (percval<=505)) CPU_CyclePercUsed=(Bit32s)percval;
+            
+						if ((percval>0) && (percval<=505))
+              CPU_CyclePercUsed=(Bit32s)percval;
+            
 					} else if (str=="limit") {
 						cmdnum++;
 						if (cmd.FindCommand(cmdnum,str)) {

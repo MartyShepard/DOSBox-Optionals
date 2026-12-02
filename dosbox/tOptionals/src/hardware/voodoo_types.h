@@ -359,7 +359,7 @@ const endianness_t ENDIANNESS_NATIVE = ENDIANNESS_LITTLE;
 
 
 /* Highly useful macro for compile-time knowledge of an array size */
-#define ARRAY_LENGTH(x)		(sizeof(x) / sizeof(x[0]))
+#define ARRAY_LENGTH_VOODOO(x)		(sizeof(x) / sizeof(x[0]))
 
 INLINE INT32 mul_32x32_shift(INT32 a, INT32 b, INT8 shift)
 {

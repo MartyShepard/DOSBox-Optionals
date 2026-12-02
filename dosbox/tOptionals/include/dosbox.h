@@ -117,6 +117,11 @@ extern bool isVirtualModus;
 /* WarteZeit für das Label */
 extern bool MediaLabelChanged;
 
+extern bool CDRomBootAssign;          // /* cdrom_mounted_for_boot */ true = es wurde ein CD-ROM gemountet
+extern char CDRomBootDrive;           // /* cdrom_boot_drive */ z. B. 'E'
+extern bool CDRomIsElTorito;          // /* cdrom_is_el_torito */ true = bootfähig
+extern unsigned long CDRomElToritoBase; 
+extern unsigned long CDRomElTMediaType;
 /* Vooodoo Structure to Syncronize mit SDL Main */
 struct ExtVoodooMaschine{
 	int   pciH;

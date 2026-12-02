@@ -1,5 +1,5 @@
 
-DOSBox SVN r4467 (Optionals v26)
+DOSBox SVN r4476 (Optionals v26)
 
 
 Features Compiled: 32Bit DynamicX68 FpuCoreX68 OpenGL3 3DFX CGA-Extension 
@@ -9,7 +9,7 @@ Features Compiled: 32Bit DynamicX68 FpuCoreX68 OpenGL3 3DFX CGA-Extension
 				   
 
 Features: In and i have done
-- Added SVN Updates from 4006 to now (Manual)
+- Added SVN Updates from 4006 to 4476 (Manual)
 - Static (Single Exe)
 - SDL2 2.30, SDL2 Net
 
@@ -61,7 +61,7 @@ Various:
 VirtualMode
 	- Windows 95: Works good. Testet many Pure Win9x Games
 				  Install with VGA. 
-	              Resolve Compatibilty mode: Using Updated ESDI Update from Archiv
+					Resolve Compatibilty mode: Using Updated ESDI Update from Archiv
 				  Settings: Harddrives C(1m) + D(1s) using Primary IDE Settings
 
 	- Windows 98: Works good. Testet many Pure Win9x Games

@@ -380,13 +380,13 @@ constexpr auto LFBMODE_WRITE_BUFFER_SELECT(T val) { return (((val) >> 4) & 3); }
 #define FBIINIT3_HARDCODE_PCI_BASE(val)		(((val) >> 12) & 1)
 #define FBIINIT3_FBI2TREX_DELAY(val)		(((val) >> 13) & 0xf)
 #define FBIINIT3_TREX2FBI_DELAY(val)		(((val) >> 17) & 0x1f)
-#define FBIINIT3_YORIGIN_SUBTRACT(val)		(((val) >> 22) & 0x3ff)
+#define FBIINIT3_YORIGIN_SUBTRACT(val)		(((val) >> 22) & 0xffff)/* war 0x3ff*/
 
 #define FBIINIT4_PCI_READ_WAITS(val)		(((val) >> 0) & 1)
 #define FBIINIT4_ENABLE_LFB_READAHEAD(val)	(((val) >> 1) & 1)
 #define FBIINIT4_MEMORY_FIFO_LWM(val)		(((val) >> 2) & 0x3f)
-#define FBIINIT4_MEMORY_FIFO_START_ROW(val)	(((val) >> 8) & 0x3ff)
-#define FBIINIT4_MEMORY_FIFO_STOP_ROW(val)	(((val) >> 18) & 0x3ff)
+#define FBIINIT4_MEMORY_FIFO_START_ROW(val)	(((val) >> 8) & 0xffff)/* war 0x3ff*/
+#define FBIINIT4_MEMORY_FIFO_STOP_ROW(val)	(((val) >> 18) & 0xffff)/* war 0x3ff*/
 #define FBIINIT4_VIDEO_CLOCKING_DELAY(val)	(((val) >> 29) & 7)		/* voodoo 2 only */
 
 #define FBIINIT5_DISABLE_PCI_STOP(val)		(((val) >> 0) & 1)		/* voodoo 2 only */
@@ -489,6 +489,7 @@ constexpr auto TEXMODE_FORMAT(T val) { return (((val) >> 8) & 0xf); }
 
 #define TREXINIT_SEND_TMU_CONFIG(val)		(((val) >> 18) & 1)
 
+#define VOODOO_XY_MASK  0xFFFF  /*bis 65535 (mehr als genug)*/
 
 /*************************************
  *
@@ -1767,7 +1768,7 @@ do																				\
 	tmax = (TT)->hmask >> ilod;													\
 																				\
 	/* determine whether we are point-sampled or bilinear */					\
-	if (1)																		\
+	if (TEXMODE_MAGNIFICATION_FILTER(TEXMODE) == 0)																		\
                                                                                 \
 	{																			\
 		/* point sampled */														\

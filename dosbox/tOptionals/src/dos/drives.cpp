@@ -289,7 +289,7 @@ void DriveManager::NotifyWaitLabel(Bit8u Laufwerk, int Pos, int Max) {
 
 	Notify_SetLabel();
 
-	sprintf(sDriveNotify, "\tMount Drive %s (%d of %d is now Active)", sDriveLabel, Pos + 1, Max);
+	sprintf(sDriveNotify, " \tMount Drive %s (%d of %d is now Active)\n", sDriveLabel, Pos + 1, Max);
 
 	/* Schreibe in die Log   */
 	LOG_MSG(sDriveNotify);
@@ -362,7 +362,7 @@ void DriveManager::NotifyShowLabel(Bit8u Laufwerk, int Pos, int Max ){
 					
 	Notify_SetLabel();
 
-	sprintf(sDriveNotify,"\tMount Drive %s (%d of %d is now Active)", sDriveLabel, Pos+1, Max);
+	sprintf(sDriveNotify," \tMount Drive %s (%d of %d is now Active)\n", sDriveLabel, Pos+1, Max);
 
 	/* Schreibe in die Log   */
 		LOG_MSG(sDriveNotify);			

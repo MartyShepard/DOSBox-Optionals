@@ -119,18 +119,27 @@ void Voodoo_PageHandler::writed(PhysPt addr,Bitu val) {
 	}
 }
 
-static INLINE float PIC_TickIndex_Voodoo(void) {
-	return (/*CPU_CycleMax*/0xfffffffffffffff - CPU_CycleLeft - /*CPU_Cycles*/0) / (float)0xfffffffffffffff/*CPU_CycleMax*/;
-}
-static INLINE double PIC_FullIndex_Voodoo(void) {
-	return /*PIC_Ticks*/0.001;// +(double)PIC_TickIndex_Voodoo();
-	
 
+//static INLINE float PIC_TickIndex_Voodoo(void) {
+//	return (/*CPU_CycleMax*/0xfffffffffffffff - CPU_CycleLeft - /*CPU_Cycles*/0) / (float)0xfffffffffffffff/*CPU_CycleMax*/;
+//}
+//static INLINE double PIC_FullIndex_Voodoo(void) {
+//	return /*PIC_Ticks*/0.001;// +(double)PIC_TickIndex_Voodoo();
+//}
+
+static INLINE float PIC_TickIndex_Voodoo(void) {
+    /*return (CPU_CycleMax - CPU_CycleLeft - CPU_Cycles) / (float)CPU_CycleMax;*/
+    /*return (CPU_CycleMax - CPU_CycleLeft - CPU_Cycles) / (float)CPU_CycleMax;*/
+     return /*PIC_Ticks*/0.002;
+}
+
+static INLINE double PIC_FullIndex_Voodoo(void) {
+    return /*PIC_Ticks*/0.001 + (double)PIC_TickIndex_Voodoo();
 }
 
 static void Voodoo_VerticalTimer(Bitu /*val*/) {
 	vdraw.frame_start = PIC_FullIndex_Voodoo();
-	PIC_AddEvent( Voodoo_VerticalTimer, 1.0f/*vdraw.vfreq*/);
+	PIC_AddEvent( Voodoo_VerticalTimer, /*1.0f*/vdraw.vfreq);
 
 	if (v->fbi.vblank_flush_pending) {
 		voodoo_vblank_flush();
@@ -166,7 +175,7 @@ static void Voodoo_VerticalTimer(Bitu /*val*/) {
 bool Voodoo_GetRetrace() {
 	// TODO proper implementation
 	double time_in_frame = /*PIC_FullIndex()*/PIC_FullIndex_Voodoo() - vdraw.frame_start;
-	double vfreq = vdraw.vfreq*2;
+	double vfreq = vdraw.vfreq/**2*/;
 	if (vfreq <= 0.0)
 	{
 		return false;
@@ -215,7 +224,7 @@ double Voodoo_GetVRetracePosition() {
 double Voodoo_GetHRetracePosition() {
 	// TODO proper implementation
 	double time_in_frame = /*PIC_FullIndex()*/PIC_FullIndex_Voodoo() - vdraw.frame_start;
-	double hfreq = vdraw.vfreq*100.0;
+	double hfreq = vdraw.vfreq/**100.0*/;
 	if (hfreq <= 0.0)
 	{
 		return 0.0;
@@ -251,8 +260,8 @@ static void Voodoo_UpdateScreen(void) {
 		PIC_RemoveEvents(Voodoo_VerticalTimer); // shouldn't be needed
 		
 		// TODO proper implementation of refresh rates and timings
-		//vdraw.vfreq = 1000.0f/360.0f;
-		vdraw.vfreq = 0.0f;
+		// vdraw.vfreq = 0.0f;
+    vdraw.vfreq = 1000.0f / 60.0f;     
 		VGA_SetOverride(true);
 		vdraw.override_on=true;
 

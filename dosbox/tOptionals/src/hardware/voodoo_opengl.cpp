@@ -210,6 +210,28 @@ void _check_gl_error(const char *file, int line) {
         }
 }
 
+static INLINE void UpdateHostSizeCache()
+{
+    if (!sdlVoodoo.host_size_dirty)
+        return;
+
+    if (sdlVoodoo.fullscreen) {
+        SDL_DisplayMode displayMode;
+        SDL_GetDesktopDisplayMode(sdlVoodoo.desktop.Index, &displayMode);
+        sdlVoodoo.cached_host_w = displayMode.w;
+        sdlVoodoo.cached_host_h = displayMode.h;
+    } else {
+        sdlVoodoo.cached_host_w = sdlVoodoo.pciW;
+        sdlVoodoo.cached_host_h = sdlVoodoo.pciH;
+    }
+
+    // Sicherheitshalber
+    if (sdlVoodoo.cached_host_w <= 0) sdlVoodoo.cached_host_w = v->fbi.width;
+    if (sdlVoodoo.cached_host_h <= 0) sdlVoodoo.cached_host_h = v->fbi.height;
+
+    sdlVoodoo.host_size_dirty = false;
+}
+
 INLINE int Select_FBZ_Buffer(void)
 {
 	return FBZMODE_DRAW_BUFFER(v->reg[fbzMode].u);
@@ -264,6 +286,24 @@ INLINE void Select_FBZ_DrawMode(bool ClearBufferLine, int Mode)
 /*
  * Up/Down ScaleFactor to Calculate the 3DFX Screen against the actual Window/Fullscren Dosbox Screen Dimension
  */
+static INLINE float ScaleFactorY(GLsizei host_h, GLint voodoo_y) {
+    if (v->fbi.height <= 0) return (float)voodoo_y;
+    return ((float)voodoo_y * (float)host_h) / (float)v->fbi.height;
+}
+
+static INLINE float ScaleFactorX(GLsizei host_w, GLint voodoo_x) {
+    if (v->fbi.width <= 0) return (float)voodoo_x;
+    return ((float)voodoo_x * (float)host_w) / (float)v->fbi.width;
+}
+
+static INLINE float ScaleFastFillY(GLsizei host_h, GLint y) {
+    return ScaleFactorY(host_h, y);
+}
+
+static INLINE float ScaleFastFillX(GLsizei host_w, GLint x) {
+    return ScaleFactorX(host_w, x);
+}
+/*
 static INLINE float ScaleFastFillY(GLsizei h, GLint y) {
 	for (float cy = ((y - 1) * ((float)h / (float)v->fbi.height) + (h / v->fbi.height)); cy <= (y * ((float)h / (float)v->fbi.height)); cy++)
 	{
@@ -293,6 +333,7 @@ static INLINE float ScaleFactorX(GLsizei w, GLint x) {
 	}
 	return 0;
 }
+*/
 
 static void ogl_get_depth(voodoo_state* VV, INT32 ITERZ, INT64 ITERW, INT32 *depthval, INT32 *out_wfloat)
 {
@@ -2389,269 +2430,156 @@ void voodoo_ogl_clip_window(voodoo_state *v) {
 }
 
 void voodoo_ogl_fastfill_old(void) {
-	VOGL_ClearBeginMode();
-	VOGL_SetDepthMaskMode(true);
+    VOGL_ClearBeginMode();
+    VOGL_SetDepthMaskMode(true);
 
-	int w = 0;
-	int h = 0;
-	int sx = (v->reg[clipLeftRight].u >> 16) & 0x3ff;
-	int ex = (v->reg[clipLeftRight].u >> 0) & 0x3ff;
-	int sy = (v->reg[clipLowYHighY].u >> 16) & 0x3ff;
-	int ey = (v->reg[clipLowYHighY].u >> 0) & 0x3ff;
+    UpdateHostSizeCache();
+    int host_w = sdlVoodoo.cached_host_w;
+    int host_h = sdlVoodoo.cached_host_h;
 
-	if (sdlVoodoo.fullscreen) {
-		int w = sdlVoodoo.pciFSW;
-		int h = sdlVoodoo.pciFSH;
+    //int host_w = sdlVoodoo.fullscreen ? sdlVoodoo.pciFSW : sdlVoodoo.pciW;
+    //int host_h = sdlVoodoo.fullscreen ? sdlVoodoo.pciFSH : sdlVoodoo.pciH;
 
-	}
-	else {
-		int w = sdlVoodoo.pciW;
-		int h = sdlVoodoo.pciH;
-	}
+    int sx = (v->reg[clipLeftRight].u >> 16) & 0xFFFF;
+    int ex = (v->reg[clipLeftRight].u >>  0) & 0xFFFF;
+    int sy = (v->reg[clipLowYHighY].u >> 16) & 0xFFFF;
+    int ey = (v->reg[clipLowYHighY].u >>  0) & 0xFFFF;
 
-	// if (FBZMODE_Y_ORIGIN(v->reg[fbzMode].u))
-	{
-		int tmp = ((int)v->fbi.yorigin + 1 - ey) & 0x3ff;
+    // Skalierung
+    sx = (int)ScaleFactorX(host_w, sx);
+    ex = (int)ScaleFactorX(host_w, ex);
+    sy = (int)ScaleFactorY(host_h, sy);
+    ey = (int)ScaleFactorY(host_h, ey);
 
-		if (sdlVoodoo.opengl.a_ClipLowYHigh) {
-			tmp = ((int)v->fbi.yorigin + 1 - h) & 0x3ff;
-		}
+    if (FBZMODE_Y_ORIGIN(v->reg[fbzMode].u)) {
+        int tmp = (int)ScaleFactorY(host_h, v->fbi.yorigin + 1) - ey;
+        ey = (int)ScaleFactorY(host_h, v->fbi.yorigin + 1) - sy;
+        sy = tmp;
+    }
 
-		ey = ((int)v->fbi.yorigin + 1 - sy) & 0x3ff;
-		sy = tmp + sdlVoodoo.opengl.n_ClipLowYHigh;
-	}
+    bool scissors_needed = !(sx == 0 && sy == 0 && ex >= host_w && ey >= host_h);
 
-	bool scissors_needed = sdlVoodoo.opengl.glScissor_flag;
-	if ((sx == 0) && (sy == 0)) {
+    if (scissors_needed) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(sx, sy, ex - sx, ey - sy);
+    }
 
-		if (sdlVoodoo.opengl.a_ClipLowYHigh) {
-			if (((Bitu)ex == (Bitu)v->fbi.width) && ((Bitu)ey == (Bitu)h)) scissors_needed = false;
-		}
-		else {
-			if (((Bitu)ex == (Bitu)v->fbi.width) && ((Bitu)ey == (Bitu)v->fbi.height)) scissors_needed = false;
-		}
-	}
+    GLbitfield clear_mask = 0;
 
-	if (scissors_needed) {
-		glEnable(GL_SCISSOR_TEST);
+    if (FBZMODE_RGB_BUFFER_MASK(v->reg[fbzMode].u)) {
+        clear_mask |= GL_COLOR_BUFFER_BIT;
 
-		if (sdlVoodoo.opengl.a_ClipLowYHigh) {
-			glScissor(sx, sy, ex - sx, h - sy);
-		}
-		else {
-			glScissor(sx, sy, ex - sx, ey - sy);
-		}
-	}
+        if (last_clear_color != v->reg[color1].u) {
+            glClearColor(
+                v->reg[color1].rgb.r / 255.0f,
+                v->reg[color1].rgb.g / 255.0f,
+                v->reg[color1].rgb.b / 255.0f,
+                v->reg[color1].rgb.a / 255.0f
+            );
+            last_clear_color = v->reg[color1].u;
+        }
 
-	Bit32u clear_mask = 0;
-	if (FBZMODE_RGB_BUFFER_MASK(v->reg[fbzMode].u)) {
-		clear_mask |= GL_COLOR_BUFFER_BIT;
+        if (FBZMODE_DRAW_BUFFER(v->reg[fbzMode].u) == 0) {
+            VOGL_SetDrawMode(true);
+            v->fbi.vblank_flush_pending = true;
+            cached_line_front_y = -1;
+        } else {
+            VOGL_SetDrawMode(false);
+            cached_line_back_y = -1;
+        }
+    }
 
-		if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.auxoffs != (UINT32)(~0))
-			VOGL_SetColorMaskMode(true, true);
+    if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.auxoffs != (UINT32)~0) {
+        clear_mask |= GL_DEPTH_BUFFER_BIT;
+        glClearDepth(((UINT16)v->reg[zaColor].u) / 65535.0f);
+    }
 
-		if (last_clear_color != v->reg[color1].u) {
-			glClearColor((float)v->reg[color1].rgb.r / 255.0f,
-				(float)v->reg[color1].rgb.g / 255.0f,
-				(float)v->reg[color1].rgb.b / 255.0f,
-				(float)v->reg[color1].rgb.a / 255.0f);
+    if (clear_mask) {
+        glClear(clear_mask);
+    }
 
-			last_clear_color = v->reg[color1].u;
-		}
-
-		if (FBZMODE_DRAW_BUFFER(v->reg[fbzMode].u) == 0) {
-			VOGL_SetDrawMode(true);
-			v->fbi.vblank_flush_pending = true;
-			cached_line_front_y = -1;
-		}
-		else {
-			VOGL_SetDrawMode(false);
-			cached_line_back_y = -1;
-		}
-	}
-
-
-	if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.auxoffs != (UINT32)(~0)) {
-		if (FBZMODE_ENABLE_DEPTHBUF(v->reg[fbzMode].u)) {
-			clear_mask |= GL_DEPTH_BUFFER_BIT;
-			glClearDepth((float)((UINT16)v->reg[zaColor].u) / 65535.0f);
-
-		}
-	}
-
-	if (clear_mask) {
-		glClear(clear_mask);
-	}
-
-	if (scissors_needed) {
-
-		if (sdlVoodoo.opengl.a_ClipLowYHigh) {
-			glScissor(0, 0, (int)v->fbi.width, (int)h);
-		}
-		else {
-			glScissor(0, 0, (int)v->fbi.width, (int)v->fbi.height);
-		}
-		glDisable(GL_SCISSOR_TEST);
-	}
-
+    if (scissors_needed) {
+        glScissor(0, 0, host_w, host_h);
+        glDisable(GL_SCISSOR_TEST);
+    }
 }
-/* ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
+
+/* //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////// */
 void voodoo_ogl_fastfill(void) {
+    VOGL_ClearBeginMode();
+    VOGL_ClearBeginState();
+    VOGL_SetDepthMaskMode(true);
 
-	bool UseOldFastfill = false;
-	bool UseHighScissor = true; /* needs more hoppala so....*/
-	if (UseOldFastfill == true)
-	{
-		/* Obsolete, developer quatsch*/
-		voodoo_ogl_fastfill_old();
-		return;
-	}
+    // Host-Auflösung holen
+    UpdateHostSizeCache();
+    int host_w = sdlVoodoo.cached_host_w;
+    int host_h = sdlVoodoo.cached_host_h;
+    //int host_w = sdlVoodoo.fullscreen ? sdlVoodoo.pciFSW : sdlVoodoo.pciW;
+    //int host_h = sdlVoodoo.fullscreen ? sdlVoodoo.pciFSH : sdlVoodoo.pciH;
 
-	//sdlVoodoo.opengl.glScissor_flag = true;
+    // Clipping-Werte aus den Registern (ohne 10-Bit-Maske)
+    int sx = (v->reg[clipLeftRight].u >> 16) & 0xFFFF;
+    int ex = (v->reg[clipLeftRight].u >>  0) & 0xFFFF;
+    int sy = (v->reg[clipLowYHighY].u >> 16) & 0xFFFF;
+    int ey = (v->reg[clipLowYHighY].u >>  0) & 0xFFFF;
 
+    // Auf Host-Auflösung skalieren
+    sx = (int)ScaleFactorX(host_w, sx);
+    ex = (int)ScaleFactorX(host_w, ex);
+    sy = (int)ScaleFactorY(host_h, sy);
+    ey = (int)ScaleFactorY(host_h, ey);
 
-	VOGL_ClearBeginMode(); VOGL_ClearBeginState();
-	VOGL_SetDepthMaskMode(true);
+    // Y-Origin behandeln
+    if (FBZMODE_Y_ORIGIN(v->reg[fbzMode].u)) {
+        int fbi_origin = (int)ScaleFactorY(host_h, v->fbi.yorigin + 1);
+        int tmp = fbi_origin - ey;
+        ey = fbi_origin - sy;
+        sy = tmp;
+    }
 
-	int add_h = 1;
+    // Scissor
+    bool scissors_needed = true;
+    if (sx == 0 && sy == 0 &&
+        ex >= host_w && ey >= host_h) {
+        scissors_needed = false;
+    }
 
-	int w = 0;
-	int h = 0;
+    if (scissors_needed) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(sx, sy, ex - sx, ey - sy);
+    }
 
-	int sx = (v->reg[clipLeftRight].u >> 16) & 0x3ff;
-	int ex = (v->reg[clipLeftRight].u >> 0) & 0x3ff;
-	int sy = (v->reg[clipLowYHighY].u >> 16) & 0x3ff;
-	int ey = (v->reg[clipLowYHighY].u >> 0) & 0x3ff;
+    // Clear-Mask vorbereiten
+    GLbitfield clear_mask = 0;
 
-	if (UseHighScissor) {
-		if (sdlVoodoo.fullscreen) {
-			w = sdlVoodoo.pciFSW;
-			h = sdlVoodoo.pciFSH;
-		}
-		else {
-			w = sdlVoodoo.pciW;
-			h = sdlVoodoo.pciH;
-		}
+    if (FBZMODE_RGB_BUFFER_MASK(v->reg[fbzMode].u)) {
+        clear_mask |= GL_COLOR_BUFFER_BIT;
 
-		for (int i = v->fbi.height; i <= h; i = i * 2)
-		{
-			if (i == h)
-			{
-				add_h = 0;
-				break;
-			}
-		}
+        if (last_clear_color != v->reg[color1].u) {
+            glClearColor(
+                v->reg[color1].rgb.r / 255.0f,
+                v->reg[color1].rgb.g / 255.0f,
+                v->reg[color1].rgb.b / 255.0f,
+                v->reg[color1].rgb.a / 255.0f
+            );
+            last_clear_color = v->reg[color1].u;
+        }
+        Select_FBZ_DrawMode(false, 1);
+    }
 
-		sy = (int)ScaleFastFillY(h, sy);
-		ey = (int)ScaleFastFillY(h, ey) + add_h;
-		sx = (int)ScaleFactorX(w, sx);
-		ex = (int)ScaleFactorX(w, ex);
-	}
+    if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.auxoffs != (UINT32)~0) {
+        clear_mask |= GL_DEPTH_BUFFER_BIT;
+        glClearDepth(((UINT16)v->reg[zaColor].u) / 65535.0f);
+    }
 
-	if (FBZMODE_Y_ORIGIN(v->reg[fbzMode].u))
-	{
-		int tmp = 0;
-		int fbi_origin = v->fbi.yorigin + 1;
+    if (clear_mask) {
+        glClear(clear_mask);
+    }
 
-		if (UseHighScissor)
-		{
-			fbi_origin = (int)ScaleFastFillY(h, fbi_origin) + add_h;
-			tmp = fbi_origin - ey;
-			ey = fbi_origin - sy;
-		}
-		else
-		{
-			tmp = (fbi_origin - ey) & 0x3ff;
-			ey = (fbi_origin - sy) & 0x3ff;
-		}
-		sy = tmp;
-	}
-
-	bool scissors_needed = sdlVoodoo.opengl.glScissor_flag;
-	if ((sx == 0) && (sy == 0))
-	{
-		int fbi_width = v->fbi.width;
-		int fbi_height = v->fbi.height;
-
-		if (sdlVoodoo.opengl.glScissor_flag)
-		{
-			fbi_width = (int)ScaleFactorX(w, fbi_width);
-			fbi_height = (int)ScaleFastFillY(h, fbi_height);
-		}
-
-		if ((ex == fbi_width) && (ey == fbi_height)) {
-			scissors_needed = false;
-		}
-	}
-
-	if (scissors_needed) {
-		glEnable(GL_SCISSOR_TEST);
-		
-		int ax = 0;
-		int ay = 0;
-		if ( (sdlVoodoo.ScrOpenGL_Flags & SDL_WINDOW_FULLSCREEN_DESKTOP) && (sdlVoodoo.fullscreen) && (sdlVoodoo.opengl.voodoo_aspect))
-		{
-			/* Use for Fullscreen Desktop Mode with Aspect Mode*/
-			SDL_DisplayMode displayMode;
-			SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(sdlVoodoo.surface), &displayMode);
-
-			double w = (GLsizei)sdlVoodoo.pciFSW;
-			double h = (GLsizei)sdlVoodoo.pciFSH;
-
-			ax = (displayMode.w - w) / 2;
-			ay = (displayMode.h - h) / 2;
-
-			glScissor((ax + sx), sy, ex - sx, ey - (sy - ay));
-		}
-		else
-			glScissor(sx, sy, ex - sx, ey - sy);
-	}
-
-	Bit32u clear_mask = 0;
-	if (FBZMODE_RGB_BUFFER_MASK(v->reg[fbzMode].u))
-	{
-		clear_mask |= GL_COLOR_BUFFER_BIT;
-
-		if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.auxoffs != (UINT32)(~0))
-			VOGL_SetColorMaskMode(true, true);
-
-		if (last_clear_color != v->reg[color1].u)
-		{
-			glClearColor((float)v->reg[color1].rgb.r / 255.0f,
-						 (float)v->reg[color1].rgb.g / 255.0f,
-						 (float)v->reg[color1].rgb.b / 255.0f,
-						 (float)v->reg[color1].rgb.a / 255.0f);
-
-			last_clear_color = v->reg[color1].u;
-		}
-
-		Select_FBZ_DrawMode(false, 1);
-	}
-
-	if (FBZMODE_AUX_BUFFER_MASK(v->reg[fbzMode].u) && v->fbi.auxoffs != (UINT32)(~0))
-	{
-		//if (FBZMODE_ENABLE_DEPTHBUF(v->reg[fbzMode].u)) {
-		clear_mask |= GL_DEPTH_BUFFER_BIT;
-		glClearDepth((float)((UINT16)v->reg[zaColor].u) / 65535.0f);
-		//}
-	}
-
-	if (clear_mask)	glClear(clear_mask);
-
-	if (scissors_needed) {
-
-		int fbi_width = v->fbi.width;
-		int fbi_height = v->fbi.height;
-
-		if (sdlVoodoo.opengl.glScissor_flag)
-		{
-			fbi_width = (int)ScaleFactorX(w, fbi_width);
-			fbi_height = (int)ScaleFastFillY(h, fbi_height) + (int)add_h;
-		}
-		glScissor(0, 0, fbi_width, fbi_height);
-		glDisable(GL_SCISSOR_TEST);
-	}
-
+    if (scissors_needed) {
+        glScissor(0, 0, host_w, host_h);
+        glDisable(GL_SCISSOR_TEST);
+    }
 }
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
@@ -2848,92 +2776,76 @@ static INLINE Voodoo_OGL_Read_Clear(UINT32* nMemory) {
 };
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
-INLINE UINT32 Voodoo_OGL_Read_Back(GLint X, GLint Y, GLsizei Width, GLsizei Height, GLenum Format) {
+INLINE UINT32 Voodoo_OGL_Read_Back(GLint X, GLint Y, GLsizei Width, GLsizei Height, GLenum Format)
+{
+    INT32 LFBMode = LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u);
 
+    // Cache ungültig oder Breite hat sich geändert?
+    if ((Cache.Line.Back.Y != Y) || (Cache.Line.Back.W != Width)) {
 
-	INT32 LFBMode = LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u);
+        // Buffer neu allokieren, falls nötig
+        if (Cache.Line.Back.L < Width || Cache.Line.Back.Buffer == NULL) {
+            if (Cache.Line.Back.Buffer) {
+                free(Cache.Line.Back.Buffer);
+                Cache.Line.Back.Buffer = NULL;
+            }
+            // Etwas Sicherheitspuffer
+            size_t span_length = (Width + 64) & ~15;
+            Cache.Line.Back.Buffer = (UINT32*)malloc(sizeof(UINT32) * span_length);
+            Cache.Line.Back.L = (INT32)span_length;
+        }
 
-	if ((Cache.Line.Back.Y != Y) || (X + 1 >= Cache.Line.Back.W)) {
+        if (Cache.Line.Back.Buffer != NULL) {
+            VOGL_SetReadMode(false);		// Back Buffer
 
-		if (Cache.Line.Back.L < Width) {
+            // Wichtig: Y von oben nach unten umrechnen
+            GLint read_y = Height - Y - 1;
+            if (read_y < 0) read_y = 0;
 
-			for (int j = 0; j < 2; j++)
-			{
-				Voodoo_OGL_Read_Clear(&Cache.Line.Back.Buffer[j]);
-			}
-			Voodoo_OGL_Read_Alloc(LFBMode, Width);
-		}
+            glReadPixels(0, read_y, Width, 1, Format, GL_UNSIGNED_INT_8_8_8_8_REV, Cache.Line.Back.Buffer);
 
-		for (int k = 0; k < 2; k++)
-		{
-			if (Cache.Line.Back.Buffer[k] != 0)
-			{
-				VOGL_SetReadMode(false);
-				Voodoo_OGL_Read_GlPix(0, Height - Y, Width, 1, Format, GL_UNSIGNED_INT_8_8_8_8_REV, 1, k, &Cache.Line.Back.Buffer[k]);
-				Cache.Line.Back.Y = Y;
-				Cache.Line.Back.W = Width;
-			}
-		}
+            Cache.Line.Back.Y = Y;
+            Cache.Line.Back.W = Width;
+        }
+    }
 
-		//if (Cache.Line.Back.Buffer[0] != 0) {
-		//	VOGL_SetReadMode(false);
-		//	Voodoo_OGL_Read_GlPix(0, Height - Y, Width, 1, Format, GL_UNSIGNED_INT_8_8_8_8_REV, 1, 0, &Cache.Line.Back.Buffer[0]);
-		//}
-
-		//if (Cache.Line.Back.Buffer[1] != 0) {
-		//	VOGL_SetReadMode(false);
-		//	Voodoo_OGL_Read_GlPix(0, Height - Y, Width, 1, Format, GL_UNSIGNED_INT_8_8_8_8_REV, 1, 1, &Cache.Line.Back.Buffer[1]);
-		//}
-
-		//Cache.Line.Back.Y = Y;
-		//Cache.Line.Back.W = Width;
-	}
-	return 0;
-};
+    return 0;
+}
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
-INLINE UINT32 Voodoo_OGL_Read_Front(GLint X, GLint Y, GLsizei Width, GLsizei Height, GLenum Format) {
+INLINE UINT32 Voodoo_OGL_Read_Front(GLint X, GLint Y, GLsizei Width, GLsizei Height, GLenum Format)
+{
+    INT32 LFBMode = LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u);
 
-	INT32 LFBMode = LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u);
+    // Cache ungültig oder Breite hat sich geändert?
+    if ((Cache.Line.Frnt.Y != Y) || (Cache.Line.Frnt.W != Width)) {
 
-	if ((Cache.Line.Frnt.Y != Y) || (X + 1 >= Cache.Line.Frnt.W)) {
+        // Buffer neu allokieren, falls nötig
+        if (Cache.Line.Frnt.L < Width || Cache.Line.Frnt.Buffer == NULL) {
+            if (Cache.Line.Frnt.Buffer) {
+                free(Cache.Line.Frnt.Buffer);
+                Cache.Line.Frnt.Buffer = NULL;
+            }
+            size_t span_length = (Width + 64) & ~15;
+            Cache.Line.Frnt.Buffer = (UINT32*)malloc(sizeof(UINT32) * span_length);
+            Cache.Line.Frnt.L = (INT32)span_length;
+        }
 
-		if (Cache.Line.Frnt.L < Width) {
+        if (Cache.Line.Frnt.Buffer != NULL) {
+            VOGL_SetReadMode(true);		// Front Buffer
 
-			for (int j = 0; j < 2; j++)
-			{
-				Voodoo_OGL_Read_Clear(&Cache.Line.Frnt.Buffer[j]);
-			}
-			Voodoo_OGL_Read_Alloc(LFBMode, Width);
-		}
+            GLint read_y = Height - Y - 1;
+            if (read_y < 0) read_y = 0;
 
-		for (int k = 0; k < 2; k++)
-		{
-			if (Cache.Line.Frnt.Buffer[k] != 0)
-			{
-				VOGL_SetReadMode(true);
-				Voodoo_OGL_Read_GlPix(0, Height - Y, Width, 1, Format, GL_UNSIGNED_BYTE, 0, k, &Cache.Line.Frnt.Buffer[k]);
-				Cache.Line.Frnt.Y = Y;
-				Cache.Line.Frnt.W = Width;
-			}
-		}
+            glReadPixels(0, read_y, Width, 1, Format, GL_UNSIGNED_INT_8_8_8_8_REV, Cache.Line.Frnt.Buffer);
 
-		//if (Cache.Line.Frnt.Buffer[0] != 0) {
-		//	VOGL_SetReadMode(true);
-		//	Voodoo_OGL_Read_GlPix(0, Height - Y, Width, 1, Format, GL_UNSIGNED_BYTE, 0, 0, &Cache.Line.Frnt.Buffer[0]);
-		//}
+            Cache.Line.Frnt.Y = Y;
+            Cache.Line.Frnt.W = Width;
+        }
+    }
 
-		//if (Cache.Line.Frnt.Buffer[1] != 0) {
-		//	VOGL_SetReadMode(true);
-		//	Voodoo_OGL_Read_GlPix(0, Height - Y, Width, 1, Format, GL_UNSIGNED_BYTE, 0, 1, &Cache.Line.Frnt.Buffer[1]);
-		//}
-
-		//Cache.Line.Frnt.Y = Y;
-		//Cache.Line.Frnt.W = Width;
-
-	}
-	return 0;
-};
+    return 0;
+}
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
 void Voodoo_OGL_LOG_LFB_RegisterMode(INT16 LFBReg) {
@@ -2968,216 +2880,77 @@ INLINE float ScaleAspectRatioW(GLsizei w)
 	return w;
 }
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
-INLINE UINT32 Voodoo_Read_Pixel(GLint x, GLint y) {
-                			
-	UINT32 data[2]; GLsizei w; GLsizei h; INT16 LFBReg = v->reg[lfbMode].u; GLenum Format = GL_RGBA;
-		
-	if (sdlVoodoo.fullscreen)
-	{
-		SDL_DisplayMode displayMode;
-		SDL_GetDesktopDisplayMode(sdlVoodoo.desktop.Index, &displayMode);
-		w = displayMode.w;
-		h = displayMode.h;
-	}
-	else
-	{
-		w = sdlVoodoo.pciW;
-		h = sdlVoodoo.pciH;
-	}
+INLINE UINT32 Voodoo_Read_Pixel(GLint x, GLint y)
+{
+    UINT32 data[2] = {0, 0};
+    GLsizei host_w, host_h;
+    GLenum Format = GL_RGBA;
 
-	if ((x >= (GLsizei)w << 1) || (y >= (GLsizei)h << 1))
-	//if ((x >= (GLsizei)v->fbi.width<<1) || (y >= (GLsizei)v->fbi.height<<1))
-	{
-		LOG(LOG_FXOGL, LOG_NORMAL)("Read_Pixel Return [x]=%dx[y]=%d, %d", x, y, 0xffff);
-		return 0xffff;
-	}
-	
-	GLfloat PixelFixY = 1.0f;
-	GLfloat PixelFixX = 0.0f;
-	GLint   PixelFixW = 0;
+    // Aktuelle Host-Auflösung ermitteln
+    if (sdlVoodoo.fullscreen) {
+        SDL_DisplayMode displayMode;
+        SDL_GetDesktopDisplayMode(sdlVoodoo.desktop.Index, &displayMode);
+        host_w = displayMode.w;
+        host_h = displayMode.h;
+    } else {
+        host_w = sdlVoodoo.pciW;
+        host_h = sdlVoodoo.pciH;
+    }
 
-	if ( sdlVoodoo.opengl.nLFBMode != LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u) )
-	{		 
-		 sdlVoodoo.opengl.nLFBMode = LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u);
-	}
-	 					
-	if ( sdlVoodoo.opengl.bLFBDebugLg == true ){
-		Voodoo_OGL_LOG_LFB_RegisterMode(LFBReg);	
-	}	
+    // Sicherheitsabfrage (jetzt High-Res tauglich)
+    if (x < 0 || y < 0 || x >= host_w * 2 || y >= host_h * 2) {
+        return 0xffff;
+    }
 
-	switch (sdlVoodoo.opengl.nLFBMode) {
-		
-		case 0:
-		{
+    // Aktuellen LFB-Mode merken
+    if (sdlVoodoo.opengl.nLFBMode != LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u)) {
+        sdlVoodoo.opengl.nLFBMode = LFBMODE_READ_BUFFER_SELECT(v->reg[lfbMode].u);
+    }
 
-				/* Front Buffer used most for Intros/Movies */	
-				switch (LFBReg) {
-				case 0:
-				case 16:	/* <-- Road To India 				*/
-				case 18:	/* Freespace 2 						*/
-				case 64:	/* Freespace 2 						*/
-				case 256:	/* <-- Might and Magic 8 v1.21      */
-				case 261:	/* <-- Tomb Raider                  */
-				case 272:	/* <-- Incubation, Game Match & Net */
-				case 8208:  /* <-- Die By The Sword 			*/
-				{
+    // Koordinaten auf Host-Auflösung skalieren
+    GLint scaled_x = (GLint)ScaleFactorX(host_w, x);
+    GLint scaled_y = (GLint)ScaleFactorY(host_h, y);
 
-					if (sdlVoodoo.opengl.bLFBFixFrnt == true) {
-						
-						if (w == 1024 && h == 768)
-							PixelFixW = 1;
+    switch (sdlVoodoo.opengl.nLFBMode)
+    {
+    case 0: // Front Buffer
+        Voodoo_OGL_Read_Front(0, scaled_y, host_w, host_h, Format);
+        if (Cache.Line.Frnt.Buffer) {
+            data[0] = Cache.Line.Frnt.Buffer[scaled_x];
+            data[1] = Cache.Line.Frnt.Buffer[scaled_x + 1];
+        }
+        break;
 
-						y = ScaleFactorY(h, y + PixelFixY);
-						x = ScaleAspectRatioX(w, ScaleFactorX(ScaleAspectRatioW(w) + PixelFixW, x));
-						/*
-						y = ScaleFactorY(h, y);
-						x = ScaleFactorX(w, x);
-						*/
+    case 1: // Back Buffer
+        Voodoo_OGL_Read_Back(0, scaled_y, host_w, host_h, Format);
+        if (Cache.Line.Back.Buffer) {
+            data[0] = Cache.Line.Back.Buffer[scaled_x];
+            data[1] = Cache.Line.Back.Buffer[scaled_x + 1];
+        }
+        break;
 
-						if (sdlVoodoo.opengl.voodoo_aspect == true)
-						{
-							Voodoo_OGL_Read_Front(0, y, w, h, Format);
-						}
-						else
-						{
-							Voodoo_OGL_Read_Front(x, y, w, h, Format);
-						}
-					}
-					else {
-						Voodoo_OGL_Read_Front(0, y, v->fbi.width, v->fbi.height, Format);
-					}
+    case 2: // Aux / Depth Buffer
+    {
+        VOGL_SetReadMode(false);
+        GLint read_y = host_h - scaled_y - 1;
+        if (read_y < 0) read_y = 0;
+        glReadPixels(scaled_x, read_y, 2, 1, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, data);
+        return ((data[0] >> 16) & 0x0000ffff) | (data[1] & 0xffff0000);
+    }
 
-					data[0] = Cache.Line.Frnt.Buffer[x+2];
-					data[1] = Cache.Line.Frnt.Buffer[x+4];
-					//return ((data[0] >> 16) & 0x0000ffff) | (data[1] & 0xffff0000);
-					/*
-					return ((RGB_BLUE (Cache.Line.Frnt.Buffer[x + 2]) >> 3) << 11) |
-						   ((RGB_GREEN(Cache.Line.Frnt.Buffer[x + 2]) >> 2) << 5)  |
-						    (RGB_RED  (Cache.Line.Frnt.Buffer[x + 2]) >> 3) |
-						   ((RGB_BLUE (Cache.Line.Frnt.Buffer[x + 4]) >> 3) << 27) |
-						   ((RGB_GREEN(Cache.Line.Frnt.Buffer[x + 4]) >> 2) << 21) |
-						   ((RGB_RED  (Cache.Line.Frnt.Buffer[x + 4]) >> 3) << 16);
-					*/
-					}
-				break;
-				default:
-					E_Exit("Unknown Front Buffer Register Access %d (0x%x)", LFBReg, LFBReg);
-					break;
-				}
-		}
-		break;		
-		case 1:
-		{
-			switch (LFBReg) {
-				case 0:
-				case 64:	/*
-								Revenant
-								Tomb Raider 1 (DOS)
-								Warhammer - Dark Omen
-							*/
-				case 80:	/* Flying Saucer 						*/
-				case 82:	/* Freespace 2 							*/
-				case 336:	/* Incubation 							*/
-				case 338:	/* Sub Culture, Keypress F9				*/
-				{
+    default:
+        return 0xffff;
+    }
 
-					if (sdlVoodoo.opengl.bLFBFixBack == true) {
-
-						if (w == 1024 && h == 768)
-							PixelFixW = 1;
-
-						y = ScaleFactorY(h, y + PixelFixY);
-						x = ScaleAspectRatioX(w, ScaleFactorX(ScaleAspectRatioW(w) + PixelFixW, x));
-
-						/*
-						y = ScaleFactorY(h, y);
-						x = ScaleFactorX(w, x);
-						*/
-
-						if (sdlVoodoo.opengl.voodoo_aspect == true)
-						{
-							if (sdlVoodoo.fullscreen)
-							{
-								Voodoo_OGL_Read_Back(0, y, w, h, Format);
-							}
-							else
-							{
-								Voodoo_OGL_Read_Back(0, y, w, h, Format);
-							}
-						}
-						else
-						{
-							Voodoo_OGL_Read_Back(x, y, w, h, Format);
-						}
-					}
-					else
-					{
-						Voodoo_OGL_Read_Back(0, y, v->fbi.width, v->fbi.height, Format);
-					}
-
-					data[0] = Cache.Line.Back.Buffer[x+2];	
-					data[1] = Cache.Line.Back.Buffer[x+4];	
-					//return ((data[0] >> 16) & 0x0000ffff) | (data[1] & 0xffff0000);
-					/*
-					return ((RGB_BLUE (Cache.Line.Back.Buffer[x + 2]) >> 3) << 11) |
-						   ((RGB_GREEN(Cache.Line.Back.Buffer[x + 2]) >> 2) << 5)  |
-						    (RGB_RED  (Cache.Line.Back.Buffer[x + 2]) >> 3) |
-						   ((RGB_BLUE (Cache.Line.Back.Buffer[x + 4]) >> 3) << 27) |
-						   ((RGB_GREEN(Cache.Line.Back.Buffer[x + 4]) >> 2) << 21) |
-						   ((RGB_RED  (Cache.Line.Back.Buffer[x + 4]) >> 3) << 16);
-					*/
-				}
-				break;
-				default:
-					E_Exit("Unknown Back Buffer Register Access %d (0x%x)", LFBReg, LFBReg);				
-			}
-			break;
-		}
-		break;
-		case 2:
-		{	
-			VOGL_SetReadMode(false);
-			GLint X 	  = x;
-			GLint Y 	  = v->fbi.height - y;
-			GLsizei Width = 2;
-			GLsizei	Height= 1;
-			Format        = GLenum(sdlVoodoo.opengl.RGB_Format)/*GL_DEPTH_COMPONENT*/;
-			GLenum Type   = GLenum(sdlVoodoo.opengl.RGB_Type);/*GL_UNSIGNED_INT*/;
-		
-			Y		= ScaleFastFillY(h, Y);
-			X		= ScaleFactorX(ScaleAspectRatioW(w), X);
-			X		= ScaleAspectRatioX(w, X);
-
-			Height	= ScaleFastFillY(h, Height);
-			Width	= ScaleFactorX(ScaleAspectRatioW(w), Width);
-
-			Voodoo_OGL_Read_GlPix(X, Y, Width, Height, Format, Type, 2,0,(UINT32*)&data);
-		
-			//return ( (data[0]>>16)&0xffff ) | ( data[1] & 0xffff0000 );
-			/*
-			return ((RGB_BLUE ((data[0] >> 16) & 0xffff) >> 3) << 11) |
-				   ((RGB_GREEN((data[0] >> 16) & 0xffff) >> 2) << 5)  |
-				    (RGB_RED  ((data[0] >> 16) & 0xffff) >> 3) |
-				   ((RGB_BLUE  (data[1] & 0xffff0000)	 >> 3) << 27) |
-				   ((RGB_GREEN (data[1] & 0xffff0000)	 >> 2) << 21) |
-				   ((RGB_RED   (data[1] & 0xffff0000)	 >> 3) << 16);
-				   */
-			return ((data[0] >> 16) & 0x0000ffff) | (data[1] & 0xffff0000);
-		}	
-		break;
-		
-		default:					
-			/* 
-				Reserved
-			*/
-			break;
-	}	
-		
-	
-		
-	return ((RGB_BLUE(data[0])>>3)<<11) | ((RGB_GREEN(data[0])>>2)<<5)  |  (RGB_RED(data[0])>>3) |
-	       ((RGB_BLUE(data[1])>>3)<<27) | ((RGB_GREEN(data[1])>>2)<<21) | ((RGB_RED(data[1])>>3)<<16);
+    // Rückgabe im klassischen 16-Bit Format (RGB565 + zweites Pixel)
+    return  ((RGB_BLUE (data[0]) >> 3) << 11) |
+            ((RGB_GREEN(data[0]) >> 2) <<  5) |
+             (RGB_RED  (data[0]) >> 3)        |
+            ((RGB_BLUE (data[1]) >> 3) << 27) |
+            ((RGB_GREEN(data[1]) >> 2) << 21) |
+            ((RGB_RED  (data[1]) >> 3) << 16);
 }
+
 UINT32 voodoo_ogl_read_pixel(GLint x, GLint y)
 {
 	return Voodoo_Read_Pixel(x, y);
@@ -3363,16 +3136,16 @@ void voodoo_ogl_set_glViewport(void) {
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
 
 void voodoo_ogl_set_window(voodoo_state *v) {
-	VOGL_ClearBeginMode(); VOGL_ClearBeginState();
+	VOGL_ClearBeginMode();
+  VOGL_ClearBeginState();
 		
 	bool size_changed=false;
-	
+  
 	if ((v->fbi.width!=sdlVoodoo.pciW) || (v->fbi.height!=sdlVoodoo.pciH)){
 		 size_changed=true;
 	}
 
-	if (size_changed || (last_orientation != (INT32)FBZMODE_Y_ORIGIN(v->reg[fbzMode].u)))
-	
+	if (size_changed || (last_orientation != (INT32)FBZMODE_Y_ORIGIN(v->reg[fbzMode].u)))	
 	{
 		glMatrixMode( GL_PROJECTION );	
 		glLoadIdentity( );
@@ -3393,6 +3166,7 @@ void voodoo_ogl_set_window(voodoo_state *v) {
 		voodoo_ogl_set_glViewport();		
 	}	
 	
+  sdlVoodoo.host_size_dirty = true;
 }
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
 
@@ -3866,8 +3640,8 @@ void vPCI_Get_Configuration(void)
 	sdlVoodoo.opengl.glGMipMap_flag		= section->Get_bool("glGMipMap_flag");
 	sdlVoodoo.opengl.glPersCor_flag		= section->Get_bool("glPersCor_flag");
 	sdlVoodoo.opengl.glG_Smoth_flag		= section->Get_bool("glG_Smoth_flag");
-	sdlVoodoo.opengl.bLFBFixFrnt		= section->Get_bool("LFB_ScreenFixFrnt");
-	sdlVoodoo.opengl.bLFBFixBack		= section->Get_bool("LFB_ScreenFixBack");
+	//sdlVoodoo.opengl.bLFBFixFrnt		= section->Get_bool("LFB_ScreenFixFrnt");
+	//sdlVoodoo.opengl.bLFBFixBack		= section->Get_bool("LFB_ScreenFixBack");
 	sdlVoodoo.opengl.bLFBDebugLg		= section->Get_bool("LFB_LogRegisterNr");
 	sdlVoodoo.opengl.ChacheDelete		= section->Get_bool("Cache_Delete_Loop");
 	sdlVoodoo.opengl.sh_FbzcpCca_Sw2	= section->Get_bool("sh_FbzcpCca_Sw2");
@@ -3921,8 +3695,8 @@ void FX_Menu(int /*Menu*/Option)
 		case 4:		{	sdlVoodoo.opengl.ChacheDelete		= extVoodoo.ChacheDelete;		} return;
 		case 3:		{	sdlVoodoo.opengl.gl_QuadsDraw		= extVoodoo.gl_QuadsDraw;		} return;
 		case 2:		{	sdlVoodoo.opengl.gl_QuadsDraw		= extVoodoo.bLFBDebugLg;		} return;
-		case 1:		{	sdlVoodoo.opengl.bLFBFixBack		= extVoodoo.bLFBFixBack;		} return;
-		case 0:		{	sdlVoodoo.opengl.bLFBFixFrnt		= extVoodoo.bLFBFixFrnt;		} return;				
+		//case 1:		{	sdlVoodoo.opengl.bLFBFixBack		= extVoodoo.bLFBFixBack;		} return;
+		//case 0:		{	sdlVoodoo.opengl.bLFBFixFrnt		= extVoodoo.bLFBFixFrnt;		} return;				
 	}
 }
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
@@ -4008,8 +3782,8 @@ void vPCI_SDL_SetVideoFlags(void) {
 			sdlVoodoo.sdl_FullS_Flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 		}
 	
-	sdlVoodoo.fullscreen = GFX_IsFullscreen();
-	
+	sdlVoodoo.fullscreen = GFX_IsFullscreen();	
+  sdlVoodoo.host_size_dirty = true;
 }
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
@@ -4347,12 +4121,15 @@ void vPCI_SDL_Init_OpenGLCX(void){
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
 void voodoo_ogl_update_dimensions(void) {
+
+  sdlVoodoo.host_size_dirty = true; /* Dirty-Flag setzen */
+  
 	voodoo_ogl_leave(false);
 	vPCI_Reset_GLVideoMode();
 	vPCI_Set_GL_Attributes();	
 	vPCI_SDL_Init_OpenGLCX();
 	vPCI_Set2DScreen();
-
+  
 	LOG_MSG("VooDoo Update Dimensions");	
 }
 
@@ -4431,8 +4208,9 @@ bool voodoo_ogl_init(voodoo_state *v) {
 	sdlVoodoo.count.iDrawPixelLFB0 = 0;
 	sdlVoodoo.count.iDrawPixelLFB1 = 0;
 	#endif
-
+  
 	vPCI_Get_Configuration();
+  sdlVoodoo.host_size_dirty = true;		// Cache beim Init neu aufbauen
 	
 	if ( extVoodoo.bForceFullSnUpdate == true ){		
 		 sdlVoodoo.pciFSW = extVoodoo.pciFSW;
@@ -4457,7 +4235,6 @@ bool voodoo_ogl_init(voodoo_state *v) {
 	
 	extern void CPU_Core_Dyn_X86_SetFPUMode(bool dh_fpu);
 //	CPU_Core_Dyn_X86_SetFPUMode(false);
-
 
 	extern void CPU_Core_Dyn_X86_Cache_Reset(void);
 //	CPU_Core_Dyn_X86_Cache_Reset();
@@ -4615,6 +4392,8 @@ void voodoo_ogl_leave(bool leavemode) {
 		bVoodooOpen = false;
 		LOG_MSG("VOODOO: OpenGL Full Quit and Release");
 	}
+  
+  sdlVoodoo.host_size_dirty = true;		// Optional, aber sauber
 }
 
 /*///////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/

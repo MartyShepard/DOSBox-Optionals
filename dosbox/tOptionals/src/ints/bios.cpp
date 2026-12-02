@@ -783,6 +783,111 @@ static Bitu INT14_Handler(void) {
 	return CBRET_NONE;
 }
 
+/* =====================================================================
+   Simple APM BIOS (INT 15h AH=53h)
+   Enough for Windows 95/98 shutdown
+   ===================================================================== */
+static Bitu INT15_APM_Handler(void) {
+    switch (reg_al) {
+
+    case 0x00:	/* APM Installation Check */
+        reg_ah = 0x01;			// Major version 1
+        reg_al = 0x02;			// Minor version 2  (1.2)
+        reg_bh = 0x50;			// 'P'
+        reg_bl = 0x4D;			// 'M'
+        reg_cx = 0x0003;		// 16-bit + 32-bit protected mode interface supported
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x01:	/* APM Real Mode Connect */
+        reg_ax = 0x0000;		// Success
+        // BX:CX = 32-bit entry point (we just return a dummy)
+        reg_bx = 0;
+        reg_cx = 0;
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x02:	/* APM Protected Mode (16-bit) Connect */
+    case 0x03:	/* APM Protected Mode (32-bit) Connect */
+        reg_ax = 0x0000;
+        reg_bx = 0;				// 16-bit code segment
+        reg_si = 0;				// 16-bit entry point
+        reg_cx = 0;				// 16-bit data segment
+        reg_dx = 0;				// 32-bit code segment (for 0x03)
+        reg_di = 0;				// 32-bit entry point
+        reg_si = 0;				// 32-bit data segment
+        reg_ah = 0x08;    // not supported
+        CALLBACK_SCF(true/*false*/);
+        break;
+
+    case 0x04:	/* APM Disconnect */
+        reg_ah = 0x00;
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x05:	/* APM CPU Idle */
+        CALLBACK_Idle();
+        reg_ah = 0x00;
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x07:	/* APM Set Power State */
+        // BL = device ID (1 = all devices)
+        // CX = power state
+        //   0x0000 = ready
+        //   0x0001 = stand-by
+        //   0x0002 = suspend
+        //   0x0003 = off
+        if (reg_cx == 0x0003) {
+            // Windows willst das System ausschalten
+            LOG_MSG("APM: System power off requested");
+            // Optional: hier kannst du den Emulator beenden
+            // throw(0);   oder Restart(false);
+        }
+        reg_ah = 0x00;
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x08:	/* APM Enable / Disable Power Management */
+        reg_ah = 0x00;
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x0A:	/* APM Get Power Status */
+        reg_bh = 0x01;			// AC line status: on-line
+        reg_bl = 0xFF;			// Battery status: unknown
+        reg_ch = 0xFF;			// Battery life % unknown
+        reg_cl = 0xFF;			// Remaining time unknown
+        reg_dx = 0xFFFF;
+        reg_ah = 0x00;
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x0B:	/* APM Get PM Event */
+        reg_ah = 0x80;			// No events
+        CALLBACK_SCF(true);
+        break;
+
+    case 0x0E:	/* APM Driver Version */
+        reg_ah = 0x01;
+        reg_al = 0x02;			// We support 1.2
+        CALLBACK_SCF(false);
+        break;
+
+    case 0x0F:	/* APM Engage / Disengage */
+        reg_ah = 0x00;
+        CALLBACK_SCF(false);
+        break;
+
+    default:
+        LOG(LOG_BIOS, LOG_NORMAL)("APM: Unhandled function AL=%02X", reg_al);
+        reg_ah = 0x86;			// Function not supported
+        CALLBACK_SCF(true);
+        break;
+    }
+    return CBRET_NONE;
+}
+
 static Bitu INT15_Handler(void) {
 	static Bit16u biosConfigSeg=0;
 	
@@ -1125,82 +1230,87 @@ static Bitu INT15_Handler(void) {
 		LOG(LOG_BIOS,LOG_NORMAL)("INT15:Function %X called, bios mouse not supported",reg_ah);
 		CALLBACK_SCF(true);
 		break;
-    //case 0x53: // APM BIOS		
+  case 0x53: // APM BIOS
+    return INT15_APM_Handler();    
 	case 0xe8:
 		switch (reg_al) {
 		case 0x01: { /* E801: memory size */
 			    Bitu sz = MEM_TotalPages()*4;
-			    if (sz >= 1024)
-				{
-					sz -= 1024;
-				}
-			    else
-				{
-					sz = 0;
-				}
-			    
-				reg_ax = reg_cx = (sz > 0x3C00) ? 0x3C00 : sz; /* extended memory between 1MB and 16MB in KBs */
-			    sz    -= reg_ax;
-			    sz    /= 64;	/* extended memory size from 16MB in 64KB blocks */
-			    
-				if (sz > 65535)
-				{
+			    if (sz >= 1024)				
+            sz -= 1024;				
+			    else				
+            sz = 0;							    
+				/* extended memory between 1MB and 16MB in KBs */
+        reg_ax = reg_cx = (sz > 0x3C00) ? 0x3C00 : sz; 
+			  sz    -= reg_ax;
+			  sz    /= 64;	/* extended memory size from 16MB in 64KB blocks */			    
+				if (sz > 65535)			
 					sz = 65535;
-				}
-			    reg_bx = reg_dx = sz;
-			    CALLBACK_SCF(false);
+				
+			  reg_bx = reg_dx = sz;
+			  CALLBACK_SCF(false);
 			}
 			break;
-			/* **************** DOSBOX-X ***************************************************************************/
+			/* from DOSBOX-X */
 			case 0x20:  /* E820: MEMORY LISTING */
 			{
 				if (reg_edx == 0x534D4150 && reg_ecx >= 20 && (MEM_TotalPages()*4) >= 24000) {
-                /* return a minimalist list:
-                 *
-                 *    0) 0x000000-0x09EFFF       Free memory
-                 *    1) 0x0C0000-0x0FFFFF       Reserved
-                 *    2) 0x100000-...            Free memory (no ACPI tables) */
+          /* return a minimalist list:
+           *
+           *    0) 0x000000-0x09EFFF       Free memory
+           *    1) 0x0C0000-0x0FFFFF       Reserved
+           *    2) 0x100000-...            Free memory (no ACPI tables) */
 					if (reg_ebx < 3) {
 						uint32_t base,len,type;
-                        Bitu seg = SegValue(es);
+            Bitu seg = SegValue(es);
 
-                        assert((MEM_TotalPages()*4096) >= 0x100000);
+            assert((MEM_TotalPages()*4096) >= 0x100000);
 
-                        switch (reg_ebx)
+            switch (reg_ebx)
 						{
-							case 0: base=0x000000; len=0x09F000; type=1; break;
-                            case 1: base=0x0C0000; len=0x040000; type=2; break;
-                            case 2: base=0x100000; len=(MEM_TotalPages()*4096)-0x100000; type=1; break;
-                            default: E_Exit("Despite checks EBX is wrong value"); /* BUG! */
+							case 0:
+                base  = 0x000000;
+                len   = 0x09F000;
+                type  = 1;
+                break;
+              case 1:
+                base  = 0x0C0000;
+                len   = 0x040000;
+                type  = 2;
+                break;
+              case 2:
+                base  = 0x100000;
+                len   = (MEM_TotalPages()*4096)-0x100000;
+                type  = 1;
+                break;
+              default:
+              E_Exit("Despite checks EBX is wrong value"); /* BUG! */
 						};
 
-                        /* write to ES:DI */
-                        real_writed(seg,reg_di+0x00,base);
-                        real_writed(seg,reg_di+0x04,0);
-                        real_writed(seg,reg_di+0x08,len);
-                        real_writed(seg,reg_di+0x0C,0);
-                        real_writed(seg,reg_di+0x10,type);
-                        reg_ecx = 20;
+          /* write to ES:DI */
+            real_writed(seg,reg_di+0x00,base);
+            real_writed(seg,reg_di+0x04,0);
+          /*real_writed(seg,reg_di+0x04,(uint32_t)(base >> (uint64_t)32u));*/
+            real_writed(seg,reg_di+0x08,len);
+            real_writed(seg,reg_di+0x0C,0);
+          /*real_writed(seg,reg_di+0x0C,(uint32_t)(len  >> (uint64_t)32u));*/
+            real_writed(seg,reg_di+0x10,type);
+            reg_ecx = 20;
 
-                        /* return EBX pointing to next entry. wrap around, as most BIOSes do.
-                         * the program is supposed to stop on CF=1 or when we return EBX == 0 */
-                        if (++reg_ebx >= 3) reg_ebx = 0;
-                   }
-                   else
-				   {
-						CALLBACK_SCF(true);
-                   }
-
-                   reg_eax = 0x534D4150;
-				}
-                else
-				{
+            /* return EBX pointing to next entry. wrap around, as most BIOSes do.
+            * the program is supposed to stop on CF=1 or when we return EBX == 0 */
+            if (++reg_ebx >= 3) reg_ebx = 0;
+          } else {
+            CALLBACK_SCF(true);
+          }
+          reg_eax = 0x534D4150;
+				} else {
 					reg_eax = 0x8600;
-                    CALLBACK_SCF(true);
+          CALLBACK_SCF(true);
 				}
 			}
-            break;	
-			/* **************** DOSBOX-X ***************************************************************************/
+      break;	
+			/* DOSBOX-X */
 		default:
 			LOG(LOG_BIOS,LOG_ERROR)("INT15:Unknown call %4X",reg_ax);
 			reg_ah=0x86;
@@ -1651,6 +1761,8 @@ public:
 		}
 	}
 };
+
+
 
 // set com port data in bios data area
 // parameter: array of 4 com port base addresses, 0 = none

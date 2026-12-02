@@ -278,7 +278,6 @@ public:
 	bool active,holding;
 };
 
-
 void CEvent::AddBind(CBind * bind) {
 	bindlist.push_front(bind);
 	bind->event=this;
@@ -288,8 +287,6 @@ void CEvent::DeActivateAll(void) {
 		(*bit)->DeActivateBind(true);
 	}
 }
-
-
 
 class CBindGroup {			
 public:
@@ -380,7 +377,6 @@ static struct {
 	Bit16s axis_pos[MAX_VJOY_AXIS];
 	bool hat_pressed[MAX_VJOY_HAT];
 } virtual_joysticks[2];
-
 
 class CJAxisBind;
 class CJButtonBind;
@@ -875,8 +871,6 @@ public:
 	}
 };
 
-
-
 class CFCSBindGroup : public  CStickBindGroup {
 public:
 	CFCSBindGroup(Bitu _stick,Bitu _emustick) : CStickBindGroup (_stick,_emustick){
@@ -1351,7 +1345,7 @@ protected:
 	Bit16u button_state;
 };
 
-/* ====================================================================================== VIRTUAL PILOT */
+/* ============================================== VIRTUAL PILOT */
 class CCHVPBindGroup : public  CStickBindGroup {
 public:
 	CCHVPBindGroup(Bitu _stick,Bitu _emustick) : CStickBindGroup (_stick,_emustick){
@@ -1549,7 +1543,7 @@ protected:
 	Bit16u button_state;
 };
 
-/* ======================================================================================CH GAMESTICK 1.4 as Xbox/PSX/F710 */
+/* ============================================== CH GAMESTICK 1.4 as Xbox/PSX/F710 */
 class CCHGSBindGroup : public  CStickBindGroup {
 public:
 	CCHGSBindGroup(Bitu _stick,Bitu _emustick) : CStickBindGroup (_stick,_emustick){
@@ -1724,7 +1718,181 @@ protected:
 	Bit16u button_state;
 };
 
-/* ====================================================================================== QUICKSHOT 6 BUTTON */
+/* ============================================== CH GAMESTICK 1.4 as Xbox/PSX/F710 */
+class CPSXBindGroup : public  CStickBindGroup {
+public:
+	CPSXBindGroup(Bitu _stick,Bitu _emustick) : CStickBindGroup (_stick,_emustick){
+		emulated_axes=6;
+		emulated_buttons=10;
+		//emulated_hats=1;
+		if (button_wrapping_enabled) button_wrap=emulated_buttons;
+
+		axes_cap=emulated_axes;
+		if (axes_cap>axes) axes_cap=axes;
+		hats_cap=emulated_hats;
+		if (hats_cap>hats) hats_cap=hats;
+				
+		JOYSTICK_Enable(1,true);			
+		
+		button_state=0;
+	}
+
+	bool CheckEvent(SDL_Event * event) {
+		SDL_JoyAxisEvent * jaxis = NULL;
+		SDL_JoyButtonEvent * jbutton = NULL;
+		SDL_JoyHatEvent * jhat = NULL;
+		Bitu but = 0;
+		static unsigned const button_magic[6]={0x02,0x04,0x10,0x100,0x20,0x200};
+		static unsigned const hat_magic[2][5]={{0x8888,0x8000,0x800,0x80,0x08},{0x5440,0x4000,0x400,0x40,0x1000}};
+		switch(event->type) {
+			case SDL_JOYAXISMOTION:
+				jaxis = &event->jaxis;
+				if(jaxis->which == stick && jaxis->axis < 6) {
+					if(jaxis->axis & 1)
+						JOYSTICK_Move_Y(jaxis->axis>>1 & 1,(float)(jaxis->value/32768.0));
+					else
+						JOYSTICK_Move_X(jaxis->axis>>1 & 1,(float)(jaxis->value/32768.0));
+				}
+				break;
+        
+			case SDL_JOYHATMOTION:
+				jhat = &event->jhat;
+				if(jhat->which == stick && jhat->hat < 2) {
+					if(jhat->value == SDL_HAT_CENTERED)
+						button_state&=~hat_magic[jhat->hat][0];
+					if(jhat->value & SDL_HAT_UP)
+						button_state|=hat_magic[jhat->hat][1];
+					if(jhat->value & SDL_HAT_RIGHT)
+						button_state|=hat_magic[jhat->hat][2];
+					if(jhat->value & SDL_HAT_DOWN)
+						button_state|=hat_magic[jhat->hat][3];
+					if(jhat->value & SDL_HAT_LEFT)
+						button_state|=hat_magic[jhat->hat][4];
+				}
+				break;
+			case SDL_JOYBUTTONDOWN:
+				jbutton = &event->jbutton;
+				but = jbutton->button % emulated_buttons;
+				if (jbutton->which == stick)
+					button_state|=button_magic[but];
+				break;
+			case SDL_JOYBUTTONUP:
+				jbutton = &event->jbutton;
+				but = jbutton->button % emulated_buttons;
+				if (jbutton->which == stick)
+					button_state&=~button_magic[but];
+				break;
+		}
+
+		unsigned i;
+		Bit16u j;
+		j=button_state;
+		for(i=0;i<16;i++) if (j & 1) break; else j>>=1;
+		JOYSTICK_Button(0,0,i&1);
+		JOYSTICK_Button(0,1,(i>>1)&1);
+		JOYSTICK_Button(1,0,(i>>2)&1);
+		JOYSTICK_Button(1,1,(i>>3)&1);
+		return false;
+	}
+
+	void UpdateJoystick() {
+		static unsigned const button_priority[10]={16,0,0,0,0,0,0,0,0,1};
+		static unsigned const hat_priority[2][6]={{0,1,2,3},{0,1,2,3,4,5}};
+
+		/* query SDL joystick and activate bindings */
+		ActivateJoystickBoundEvents();
+
+		JOYSTICK_Move_X(0,((float)virtual_joysticks[0].axis_pos[0])/32768.0f);
+		JOYSTICK_Move_Y(0,((float)virtual_joysticks[0].axis_pos[1])/32768.0f);
+		JOYSTICK_Move_X(1,((float)virtual_joysticks[0].axis_pos[5])/(-32768.0f));
+		JOYSTICK_Move_Y(1,((float)virtual_joysticks[0].axis_pos[2])/(-32768.0f));		
+
+        Bitu bt_state=15;
+
+        Bitu i;
+        for (i=0; i<(hats<2?hats:2); i++) {
+            Uint8 hat_pos=0;
+            if (virtual_joysticks[0].hat_pressed[(i<<2)+0])
+			{
+				hat_pos |= SDL_HAT_UP;
+				LOG_MSG("hat_pos |= SDL_HAT_UP;: %d", hat_pos);
+			}
+			else if (virtual_joysticks[0].hat_pressed[(i << 2) + 2])
+			{
+				hat_pos |= SDL_HAT_DOWN;
+				LOG_MSG("hat_pos |= SDL_HAT_DOWN;: %d", hat_pos);
+			}
+			if (virtual_joysticks[0].hat_pressed[(i << 2) + 3])
+			{
+				hat_pos |= SDL_HAT_LEFT;
+				LOG_MSG("hat_pos |= SDL_HAT_LEFT;: %d", hat_pos);
+			}
+			else if (virtual_joysticks[0].hat_pressed[(i << 2) + 1])
+			{
+				hat_pos |= SDL_HAT_RIGHT;
+				LOG_MSG("hat_pos |= SDL_HAT_RIGHT;: %d", hat_pos);
+			}
+
+            if (hat_pos & SDL_HAT_UP)
+                if (bt_state>hat_priority[i][0]) bt_state=hat_priority[i][0];
+            if (hat_pos & SDL_HAT_DOWN)
+                if (bt_state>hat_priority[i][1]) bt_state=hat_priority[i][1];
+            if (hat_pos & SDL_HAT_RIGHT)
+                if (bt_state>hat_priority[i][2]) bt_state=hat_priority[i][2];
+            if (hat_pos & SDL_HAT_LEFT)
+                if (bt_state>hat_priority[i][3]) bt_state=hat_priority[i][3];
+        }
+	
+        bool button_pressed[MAXBUTTON];
+        for (i=0; i<MAXBUTTON; i++) button_pressed[i]=false;
+        for (i=0; i<MAX_VJOY_BUTTONS; i++) {
+            if (virtual_joysticks[0].button_pressed[i])
+                button_pressed[i % button_wrap]=true;
+            
+        }
+		
+        for (i=0; i<10; i++) {
+            if ((button_pressed[i]) && (bt_state>button_priority[i]))
+          {
+            
+            if ( (i >= 0) &&  (i <= 10) && (button_pressed[i]) ) {
+              bt_state=button_priority[i];
+              LOG_MSG("UpdateJoystick button_priority[%d] button_pressed[%d] ", button_priority[i], button_pressed[i]);
+                
+            } else if  ( (i == 6) &&  (button_pressed[i] ) ) {
+              // if (bt_state>15) bt_state=15;
+              // JOYSTICK_Button(0,1,(button_priority[8]&4)==0);							
+              // JOYSTICK_Button(1,0,(button_priority[8]&2)==0);			
+              // JOYSTICK_Button(0,1,(button_priority[9]&4)==0);							
+              // JOYSTICK_Button(1,1,(button_priority[9]&1)==0);	
+              // return;
+                
+            } else if  ( (i >= 7) &&  (button_pressed[i] ) ) {
+              // if (bt_state>15) bt_state=15;
+              // JOYSTICK_Button(0,0,(button_priority[i]&7)==0);
+              // JOYSTICK_Button(0,1,(button_priority[i]&4)==0);							
+              // JOYSTICK_Button(1,0,(button_priority[i]&2)==0);
+              // JOYSTICK_Button(1,1,(button_priority[i]&1)==0);	
+              // return;						
+            }																
+          }
+        }
+		
+        if (bt_state>15) bt_state=15;
+        if (bt_state&7==1)
+          JOYSTICK_Button(0,0,(bt_state&7)==0);
+          
+        JOYSTICK_Button(0,0,(bt_state&8)==0);        
+        JOYSTICK_Button(0,1,(bt_state&4)==0);
+        JOYSTICK_Button(1,0,(bt_state&2)==0);
+        JOYSTICK_Button(1,1,(bt_state&1)==0);	
+	}
+
+protected:
+	Bit16u button_state;
+};
+
+/* ============================================== QUICKSHOT 6 BUTTON */
 class CShot6BindGroup : public  CStickBindGroup {
 public:
 	CShot6BindGroup(Bitu _stick,Bitu _emustick) : CStickBindGroup (_stick,_emustick){
@@ -1815,7 +1983,7 @@ public:
 		// JOYSTICK_Move_Y(1,((float)virtual_joysticks[0].axis_pos[4])/32768.0f);			
 	}
 };
-/* ====================================================================================== CAPCOM 6 BUTTON PAD */
+/* ============================================== CAPCOM 6 BUTTON PAD */
 class CCPADBindGroup : public  CStickBindGroup {
 public:
 	CCPADBindGroup(Bitu _stick,Bitu _emustick) : CStickBindGroup (_stick,_emustick){
@@ -1920,7 +2088,7 @@ public:
 	}
 };
 
-/* ====================================================================================== INTERACT 6 BUTTON PAD */
+/* ============================================== INTERACT 6 BUTTON PAD */
 class CIntA6BindGroup : public  CStickBindGroup {
 public:
 	CIntA6BindGroup(Bitu _stick,Bitu _emustick) : CStickBindGroup (_stick,_emustick){
@@ -2089,7 +2257,6 @@ public:
 				JOYSTICK_Move_X(1,((float)virtual_joysticks[0].axis_pos[2])/32768.0f); // Gas					
 	}
 };
-
 
 static struct CMapper {
 	SDL_Window * window;
@@ -2528,7 +2695,6 @@ public:
 	const char * buttonname;
 };
 
-
 static struct {
 	CCaptionButton *  event_title;
 	CCaptionButton *  bind_title;
@@ -2542,12 +2708,10 @@ static struct {
 	CCheckButton * mod1,* mod2,* mod3,* hold;
 } bind_but;
 
-
 static void change_action_text(const char* text,Bit8u col) {
 	bind_but.action->Change(text,"");
 	bind_but.action->SetColor(col);
 }
-
 
 static void SetActiveBind(CBind * _bind) {
 	mapper.abind=_bind;
@@ -2616,7 +2780,6 @@ static CMouseButtonEvent * AddMouseButtonEvent(Bitu x,Bitu y,Bitu dx,Bitu dy,cha
 	return event;
 }
 
-
 static CKeyEvent * AddKeyButtonEvent(Bitu x,Bitu y,Bitu dx,Bitu dy,char const * const title,char const * const entry,KBD_KEYS key) {
 	char buf[64];
 	strcpy(buf,"key_");
@@ -2650,20 +2813,17 @@ static void AddJButtonButton_hidden(Bitu stick,Bitu button) {
 	sprintf(buf,"jbutton_%" sBitfs(d) "_%" sBitfs(d),stick,button);
 	new CJButtonEvent(buf,stick,button);
 }
-
 static void AddJHatButton(Bitu x,Bitu y,Bitu dx,Bitu dy,char const * const title,Bitu _stick,Bitu _hat,Bitu _dir) {
 	char buf[64];
 	sprintf(buf,"jhat_%" sBitfs(d) "_%" sBitfs(d) "_%" sBitfs(d),_stick,_hat,_dir);
 	CJHatEvent * event=new CJHatEvent(buf,_stick,_hat,_dir);
 	new CEventButton(x,y,dx,dy,title,event);
 }
-
 static void AddJHatButton_hidden(Bitu _stick,Bitu _hat,Bitu _dir) {
     char buf[64];
 	sprintf(buf,"jhat_%" sBitfs(d) "_%" sBitfs(d) "_%" sBitfs(d),_stick,_hat,_dir);
     new CJHatEvent(buf,_stick,_hat,_dir);
 }
-
 static void AddModButton(Bitu x,Bitu y,Bitu dx,Bitu dy,char const * const title,Bitu _mod) {
 	char buf[64];
 	sprintf(buf,"mod_%" sBitfs(d),_mod);
@@ -2682,7 +2842,6 @@ static KeyBlock combo_f[12]={
 	{"F7","f7",KBD_f7},		{"F8","f8",KBD_f8},		{"F9","f9",KBD_f9},
 	{"F10","f10",KBD_f10},	{"F11","f11",KBD_f11},	{"F12","f12",KBD_f12},
 };
-
 static KeyBlock combo_1[14]={
 	{"`~","grave",KBD_grave},	{"1!","1",KBD_1},	{"2@","2",KBD_2},
 	{"3#","3",KBD_3},			{"4$","4",KBD_4},	{"5%","5",KBD_5},
@@ -2690,7 +2849,6 @@ static KeyBlock combo_1[14]={
 	{"9(","9",KBD_9},			{"0)","0",KBD_0},	{"-_","minus",KBD_minus},
 	{"=+","equals",KBD_equals},	{"\x1B","bspace",KBD_backspace},
 };
-
 static KeyBlock combo_2[12]={
 	{"Q","q",KBD_q},			{"W","w",KBD_w},	{"E","e",KBD_e},
 	{"R","r",KBD_r},			{"T","t",KBD_t},	{"Y","y",KBD_y},
@@ -2698,7 +2856,6 @@ static KeyBlock combo_2[12]={
 	{"P","p",KBD_p},			{"[{","lbracket",KBD_leftbracket},
 	{"]}","rbracket",KBD_rightbracket},	
 };
-
 static KeyBlock combo_3[12]={
 	{"A","a",KBD_a},			{"S","s",KBD_s},	{"D","d",KBD_d},
 	{"F","f",KBD_f},			{"G","g",KBD_g},	{"H","h",KBD_h},
@@ -2706,7 +2863,6 @@ static KeyBlock combo_3[12]={
 	{";:","semicolon",KBD_semicolon},				{"'\"","quote",KBD_quote},
 	{"\\|","backslash",KBD_backslash},
 };
-
 static KeyBlock combo_4[11]={
 	{"<>","lessthan",KBD_extra_lt_gt},
 	{"Z","z",KBD_z},			{"X","x",KBD_x},	{"C","c",KBD_c},
@@ -2994,32 +3150,34 @@ static void CreateLayout(void) {
 			sJLabel4 = "Joy. Axis 3/4";				
 			sJLabel6 = "  HAT System";
 			sJLabel5 = "Config: CH Gamestick v1.4 (Emulate with Xbox, F710)";	
-		}		
-		case JOY_NONE:
-		{	
 		}
+    break;
+		case JOY_PSXSTYLE:
+		{
+			sJLabel1 = "Directional";
+			sJLabel2 = "Joy. Axis 1/2";	
+			sJLabel3 = "Rudd./Thottle";	
+			sJLabel4 = "Joy. Axis 3/4";				
+			sJLabel6 = "  HAT System";
+			sJLabel5 = "Config: PSX Style (Emulate with Xbox, F710)";	
+		}		
+    break;	    
+		case JOY_NONE:
+		{}
 		break;		
 	}
 	
 	/* Setup Buttons Counter */
-	if ( (joytype==JOY_2AXIS) && ( nJoyButtons == 0) ){
-			nJoyButtons = 2;
-	}
-	
+	if ((joytype==JOY_2AXIS) && (nJoyButtons == 0))    { nJoyButtons = 2;}
+  if ((joytype==JOY_SHOT6) || (joytype==JOY_CAPCOM) ){ nJoyButtons = 6;}	  
 	if ((joytype==JOY_4AXIS) || (joytype==JOY_4AXIS_2)){
-		if ( nJoyButtons == 0)
-		{
+    if ( nJoyButtons == 0)		
 			nJoyButtons = 4;
-		}
 	}
 	
-	if ( (joytype==JOY_SHOT6) || (joytype==JOY_CAPCOM) ){
-		nJoyButtons = 6;
-	}	
-	
-	/* Layout 1 =================================================================================*/
-    if ( (joytype==JOY_2AXIS) || (joytype==JOY_4AXIS) || (joytype==JOY_4AXIS_2) )
-	{	
+  if ((joytype==JOY_2AXIS) || 
+      (joytype==JOY_4AXIS) ||
+      (joytype==JOY_4AXIS_2))	{	
 		new CTextButton(PX(XO+1)-2,PY(YO-1),4*BW,20,sJLabel1);
 		new CTextButton(PX(XO+6)-2,PY(YO-1),4*BW,20,sJLabel2);
 		new CTextButton(PX(XO+12) ,PY(YO-1),4*BW,20,sJLabel3);
@@ -3097,9 +3255,7 @@ static void CreateLayout(void) {
 			
 	}
 
-/* Layout 1 =================================================================================*/
-    if ( (joytype==JOY_WHEEL)  )
-	{	
+  if ((joytype==JOY_WHEEL)) {	
 		new CTextButton(PX(XO+1)-2,PY(YO-1),4*BW,20,sJLabel1);
 		new CTextButton(PX(XO+6)-2,PY(YO-1),4*BW,20,sJLabel2);
 		new CTextButton(PX(XO+11) ,PY(YO-1),4*BW,20,sJLabel3);
@@ -3176,10 +3332,7 @@ static void CreateLayout(void) {
 			
 	}
 	
-    if (joytype==JOY_2AXIS) 	
-	{
-	/* ===============================================================  Joystick 2*/
-	
+  if (joytype==JOY_2AXIS) {	
 		/* Buttons 1+8 of 1st Joystick */	
 		for (int i=1;i<=nJoyButtons;i++){		
 			switch(i)
@@ -3224,8 +3377,7 @@ static void CreateLayout(void) {
 	new CTextButton(PX(XO+1) ,PY(YO+7)+2,21*BW,18,sJLabel5);				
 	}
 	
-    if (joytype==JOY_FCS) 	
-	{
+  if (joytype==JOY_FCS) {
 	
 		new CTextButton(PX(XO+ 1) ,PY(YO-1)  , 4*BW+20 ,20,sJLabel1);
 		new CTextButton(PX(XO+ 7) ,PY(YO-1)  , 4*BW    ,20,sJLabel2);
@@ -3293,8 +3445,7 @@ static void CreateLayout(void) {
 		for (int i=0;i<6;i++) { cjaxis= AddJAxisButton_hidden(1,i,false,NULL); AddJAxisButton_hidden(1,i,true,cjaxis);}			
 	}
 	
-    if (joytype==JOY_CH) 	
-	{
+  if (joytype==JOY_CH) {
 	
 		new CTextButton(PX(XO+ 1) ,PY(YO-1)  , 4*BW+20 ,20,sJLabel1);
 		new CTextButton(PX(XO+ 7) ,PY(YO-1)  , 4*BW    ,20,sJLabel2);
@@ -3335,8 +3486,7 @@ static void CreateLayout(void) {
 		for (int i=0;i<6;i++) { cjaxis= AddJAxisButton_hidden(1,i,false,NULL); AddJAxisButton_hidden(1,i,true,cjaxis);}			
 	}
 	
-    if ( (joytype==JOY_CHVP) || (joytype==JOY_FCSLW) )
-	{	
+  if ((joytype==JOY_CHVP) || (joytype==JOY_FCSLW)) {	
 
 		/* Adjusted with  Ch Virtual Pilot (98) and Flighstick PRO (98) in Windows98 */
 		new CTextButton(PX(XO+ 0)   ,PY(YO-1)  , 4*BW+20 ,20,sJLabel1);
@@ -3440,8 +3590,7 @@ static void CreateLayout(void) {
 		
 	}
 	
-    if (joytype==JOY_CHGS) 	
-	{	
+  if (joytype==JOY_CHGS) {	
 
 		/* Adjusted with  Ch Virtual Pilot (98) and Flighstick PRO (98) in Windows98 */
 		//new CTextButton(PX(XO+ 0)   ,PY(YO-1)  , 4*BW+20 ,20,sJLabel1);
@@ -3525,9 +3674,7 @@ static void CreateLayout(void) {
 		
 	}
 	
-	
-	if ( (joytype==JOY_SHOT6) || (joytype==JOY_INTER6) )
-	{	
+	if ((joytype==JOY_SHOT6) || (joytype==JOY_INTER6)) {	
 		/* Quickshot 6 Button Gameport Pad
 		   Adjusted via Windows 95 Driver. Curious? Button 5 and 6 are on 
 		   Axis  2 X negative (Resolution -0.25000) and 6 on Axis 3 Y negative (Resolution -0.25000)		  
@@ -3570,8 +3717,7 @@ static void CreateLayout(void) {
 		
 	}
 	
-	if ( joytype==JOY_CAPCOM )
-	{	
+	if (joytype==JOY_CAPCOM) {	
 		/* Capcom 6 Button Gameport DOS Pad
 		   Curious? Button 5 and 6 are on 
 		   Axis  3 X negative (Resolution -0.50) and 6 on Axis 4 Y negative (Resolution -0.50)		  
@@ -3614,6 +3760,74 @@ static void CreateLayout(void) {
 		
 	}	
 
+	if (joytype==JOY_PSXSTYLE) {	
+//Gamepad F310 (Controller)
+		/* Adjusted with  Ch Virtual Pilot (98) and Flighstick PRO (98) in Windows98 */
+		//new CTextButton(PX(XO+ 0)   ,PY(YO-1)  , 4*BW+20 ,20,sJLabel1);
+		// new CTextButton(PX(XO+ 5)   ,PY(YO-1)  , 4*BW    ,20,sJLabel2);
+		// new CTextButton(PX(XO+ 9)+8 ,PY(YO-1)  , 4*BW    ,20,sJLabel3);
+		// new CTextButton(PX(XO+13)+16,PY(YO-1)  , 4*BW    ,20,sJLabel4);
+		// new CTextButton(PX(XO+18)   ,PY(YO-1)  , 4*BW    ,20,sJLabel6);			
+		new CTextButton(PX(XO+ 0)   ,PY(YO+7)+2,22*BW    ,18,sJLabel5);
+		
+      // Hat directions up, left, down, right or D-Pad
+      AddJHatButton (PX(XO+3)+7  	,PY(YO-1)+7 , BW , BH+8 ," \x18" , 0,0,0); // UP    dpup:h0.1
+			AddJHatButton (PX(XO+3)+7   ,PY(YO+2)+13, BW , BH+8 ," \x19" , 0,0,2); // DOWN	dpdown:h0.4		
+			AddJHatButton (PX(XO+2)+3   ,PY(YO  )+20, BW , BH+8 ,"\x1B"  , 0,0,3); // LEFT  dpleft:h0.8
+			AddJHatButton (PX(XO+5)-18  ,PY(YO  )+20, BW , BH+8 ,"  \x1A", 0,0,1); // RIGHT	dpright:h0.2	
+			
+      // Left Axes 1+2 (X+Y) 
+      cjaxis = AddJAxisButton (PX(XO+6)+12 ,PY(YO+1)+17 ,BW,BH+8, "-Y-",0,1,false,NULL); //lefty:a1
+				       AddJAxisButton (PX(XO+6)+12 ,PY(YO+4)+23 ,BW,BH+8, "+Y+",0,1,true,cjaxis);
+      cjaxis = AddJAxisButton (PX(XO+5)+7  ,PY(YO+2)+30 ,BW,BH+8, "-X-",0,0,false,NULL); //leftx:a0
+               AddJAxisButton (PX(XO+8)-13 ,PY(YO+2)+30 ,BW,BH+8, "+X+",0,0,true,cjaxis);
+
+      // Right Axes 3+4 (X+Y)
+      cjaxis = AddJAxisButton (PX(XO+12)+12,PY(YO+1)+17 ,BW,BH+8, "-Y-",0,3,false,NULL); //righty:a3
+               AddJAxisButton (PX(XO+12)+12,PY(YO+4)+23 ,BW,BH+8, "+Y+",0,3,true,cjaxis);				
+      cjaxis = AddJAxisButton (PX(XO+11)+7 ,PY(YO+2)+30 ,BW,BH+8, "-X-",0,2,false,NULL); // rightx:a2
+               AddJAxisButton (PX(XO+14)-13,PY(YO+2)+30 ,BW,BH+8, "+X+",0,2,true,cjaxis);	
+
+      cjaxis = AddJAxisButton (PX(XO+6) 	,PY(YO-1)-10,BW+36,BH ,"L2",0,4,false,NULL); //lefttrigger:a4
+               AddJAxisButton_hidden(0,4,true,cjaxis);
+				 
+      cjaxis = AddJAxisButton (PX(XO+12)-7,PY(YO-1)-10,BW+36,BH ,"R2",0,5,false,NULL); //righttrigger:a5
+               AddJAxisButton_hidden(0,5,true,cjaxis);	
+			
+		/* Buttons 1->6 of 1st Joystick */	
+		for (int i=1;i<=nJoyButtons;i++){		
+			switch(i)
+			{
+				case 1: {AddJButtonButton(PX(XO+15)+17 ,PY(YO+2)+13 ,BW ,BH+8 ," A " ,0,0); } break;	//1	a:b0
+				case 2: {AddJButtonButton(PX(XO+17)-8	 ,PY(YO)+20 	,BW ,BH+8 ," B " ,0,1); } break;	//2 b:b1
+				case 3: {AddJButtonButton(PX(XO+14)+13 ,PY(YO)+20 	,BW ,BH+8 ," X " ,0,2); } break;	//3 x:b2
+				case 4: {AddJButtonButton(PX(XO+15)+17 ,PY(YO-1)+7	,BW ,BH+8 ," Y " ,0,3); } break;	//4	y:b3
+				
+				case 5: {AddJButtonButton(PX(XO+6) 	   ,PY(YO),BW+36,BH ,"L1",0,4); } break;	//5	leftshoulder:b4			
+				case 6: {AddJButtonButton(PX(XO+12)-7  ,PY(YO),BW+36,BH ,"R1",0,5); } break;	//6 rightshoulder:b5
+        
+				case 7: {AddJButtonButton(PX(XO+8) 	   ,PY(YO+1)+10,BW+20,BH+6 ,"Back",0,6); } break;	//7 back:b6
+				case 8: {AddJButtonButton(PX(XO+10)+4  ,PY(YO+1)+10,BW+20,BH+6 ,"Start",0,7); } break;//8 start:b7
+
+				case 9: {AddJButtonButton(PX(XO+5)+38  ,PY(YO+2)+30 ,BW,BH+8,"L3",0,8); } break;	//9  leftstick:b8
+				case 10:{AddJButtonButton(PX(XO+11)+38 ,PY(YO+2)+30 ,BW,BH+8,"R3",0,9); } break;	//10 rightstick:b9
+        
+        
+        //AddJAxisButton(Bitu x,Bitu y,Bitu dx,Bitu dy,char const * const title,Bitu stick,Bitu axis,bool positive,CJAxisEvent * opposite_axis)
+  //Mapping string: ,,,,,,,,,,,,,,,,,,,,'      
+			
+			}					
+		}			
+			
+
+		/*Hide Buttons From Joystick 1 */
+		//for (int i=10;i<16;i++) { AddJButtonButton_hidden(0,i);}		
+		//for (int i=4;i<6;i++) { cjaxis= AddJAxisButton_hidden(0,i,false,NULL); AddJAxisButton_hidden(0,i,true,cjaxis);}			
+		/*Hide Buttons From Joystick 2 */		
+	//	for (int i=0;i<16;i++) { AddJButtonButton_hidden(1,i);}
+	//	for (int i=0;i<6;i++) { cjaxis= AddJAxisButton_hidden(1,i,false,NULL); AddJAxisButton_hidden(1,i,true,cjaxis);}	
+    
+  }
     if (joytype==JOY_NONE) 	
 	{	
 		/*Hide Buttons From Joystick 2 */		
@@ -4170,7 +4384,11 @@ static void CreateBindGroups(void) {
 		case JOY_WHEEL:
 			mapper.sticks.stick[mapper.sticks.num_groups++]=new CWheelBindGroup(joyno,joyno);
 			new CStickBindGroup(joyno+1U,joyno+1U,true);
-			break;			
+			break;	
+		case JOY_PSXSTYLE:
+			mapper.sticks.stick[mapper.sticks.num_groups++]=new CPSXBindGroup(joyno,joyno);
+			new CStickBindGroup(joyno+1U,joyno+1U,true);
+			break;	      
 		case JOY_2AXIS:
 		default:
 			mapper.sticks.stick[mapper.sticks.num_groups++]=new CStickBindGroup(joyno,joyno);

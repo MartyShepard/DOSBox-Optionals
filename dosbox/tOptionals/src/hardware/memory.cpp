@@ -243,7 +243,7 @@ void MEM_BlockWrite(PhysPt pt,void const * const data,Bitu size) {
 			}
 		}
 		// Fast path
-		memcpy(tlb_addr+pt, read, size);
+		memcpy(tlb_addr+pt, read, size);// Fast path – umgeht phys_writed komplett
 	}
 	else {
 		const Bitu current = (((pt>>12)+1)<<12) - pt;

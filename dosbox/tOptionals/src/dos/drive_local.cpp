@@ -462,7 +462,7 @@ Bits localDrive::UnMount(void) {
 
 localDrive::localDrive(const char * startdir,Bit16u _bytes_sector,Bit8u _sectors_cluster,Bit16u _total_clusters,Bit16u _free_clusters,Bit8u _mediaid) {
 	strcpy(basedir,startdir);
-	sprintf(info,"local directory %s",startdir);
+	sprintf(info,"Local Directory\n%s\n",startdir);
 	allocation.bytes_sector=_bytes_sector;
 	allocation.sectors_cluster=_sectors_cluster;
 	allocation.total_clusters=_total_clusters;

@@ -15,8 +15,7 @@
  *  with this program; if not, write to the Free Software Foundation, Inc.,
  *  51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
  */
-
-
+ 
 #include "dosbox.h"
 #include <stdlib.h>
 #include <string.h>
@@ -43,24 +42,25 @@
 #include "mousedrv.h"
 #include "ide.h"
 #include "isa.h"
-
-
+#include "timer.h"
 
 #if defined(OS2)
-#define INCL DOSFILEMGR
-#define INCL_DOSERRORS
-#include "os2.h"
+  #define INCL DOSFILEMGR
+  #define INCL_DOSERRORS
+  #include "os2.h"
 #endif
+
 #include <pic.h>
 
+
 #if defined(WIN32)
-#ifndef S_ISDIR
-#define S_ISDIR(m) (((m)&S_IFMT)==S_IFDIR)
-#endif
+  #ifndef S_ISDIR
+    #define S_ISDIR(m) (((m)&S_IFMT)==S_IFDIR)
+  #endif
 #endif
 
 #if defined(C_DEBUG)
-Bitu DEBUG_EnableDebugger(void);
+  Bitu DEBUG_EnableDebugger(void);
 #endif
 
 inline bool FileExists (const std::string& name) {
@@ -122,27 +122,19 @@ static const char* UnmountHelper(char umount) {
 		return MSG_Get("PROGRAM_MOUNT_UMOUNT_NOT_MOUNTED");
 
 	if (Drives[i_drive]) {
-		/*
-			isoDrive * cdrom = dynamic_cast<isoDrive*>(Drives[i_drive]);
-		*/
-						
+		//isoDrive * cdrom = dynamic_cast<isoDrive*>(Drives[i_drive]);							
 		switch (DriveManager::UnmountDrive(i_drive)) {
-			/*
-			case 0: //success
-				{
-			*/
-					/* 
-						If the drive letter is also a CD-ROM drive attached to IDE, then let the IDE code know
-					*/
-			/*
-				if (cdrom) IDE_CDROM_Detach(i_drive);
+		/*case 0: //success
+			{
+			//If the drive letter is also a CD-ROM drive attached to IDE, then let the IDE code know		
+			if (cdrom) IDE_CDROM_Detach(i_drive);
 
-					Drives[i_drive] = NULL;
-					if (i_drive == DOS_GetDefaultDrive())
-						DOS_SetDrive(toupper('Z') - 'A');					
-					return MSG_Get("PROGRAM_MOUNT_UMOUNT_SUCCESS");
-				}
-			*/			
+				Drives[i_drive] = NULL;
+				if (i_drive == DOS_GetDefaultDrive())
+					DOS_SetDrive(toupper('Z') - 'A');
+          
+				return MSG_Get("PROGRAM_MOUNT_UMOUNT_SUCCESS");
+			}*/			
 			
 			case 1: return MSG_Get("PROGRAM_MOUNT_UMOUNT_NO_VIRTUAL");
 			case 2: return MSG_Get("MSCDEX_ERROR_MULTIPLE_CDROMS");
@@ -152,7 +144,6 @@ static const char* UnmountHelper(char umount) {
 		if (i_drive == DOS_GetDefaultDrive()) {
 			DOS_SetDrive(ZDRIVE_NUM);
 		}
-
 	}
 
 	if (i_drive < MAX_DISK_IMAGES && imageDiskList[i_drive]) {
@@ -1249,17 +1240,59 @@ public:
 	}
 };
 
-
 static void MEM_ProgramStart(Program * * make) {
 	*make=new MEM;
 }
 
 extern Bit32u floppytype;
 
+/* EL_TORITO */
+bool ElTorito_ScanForBootRecord(CDROM_Interface *drv,unsigned long &boot_record,unsigned long &el_torito_base) {
+	char buffer[2048];
+	unsigned int sec;
+
+	for (sec=16;sec < 32;sec++) {
+		if (!drv->ReadSectorsHost(buffer,false,sec,1))
+			break;
+
+		/* stop at terminating volume record */
+		if (buffer[0] == 0xFF) break;
+
+		/* match boot record and whether it conforms to El Torito */
+		if (buffer[0] == 0x00 && memcmp(buffer+1,"CD001",5) == 0 && buffer[6] == 0x01 &&
+			memcmp(buffer+7,"EL TORITO SPECIFICATION\0\0\0\0\0\0\0\0\0",32) == 0) {
+			boot_record = sec;
+			el_torito_base = (unsigned long)buffer[71] +
+					((unsigned long)buffer[72] << 8UL) +
+					((unsigned long)buffer[73] << 16UL) +
+					((unsigned long)buffer[74] << 24UL);
+
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool ElTorito_ChecksumRecord(unsigned char *entry/*32 bytes*/) {
+	unsigned int word,chk=0,i;
+
+	for (i=0;i < 16;i++) {
+		word = ((unsigned int)entry[0]) + ((unsigned int)entry[1] << 8);
+		chk += word;
+		entry += 2;
+	}
+	chk &= 0xFFFF;
+	return (chk == 0);
+}
+
+
+/* EL_TORITO */
+
 
 class BOOT : public Program {
 private:
-   
+
 	FILE *getFSFile_mounted(char const* filename, Bit32u *ksize, Bit32u *bsize, Bit8u *error) {
 		//if return NULL then put in error the errormessage code if an error was requested
 		bool tryload = (*error)?true:false;
@@ -1305,8 +1338,9 @@ private:
 			return NULL;
 		}
 	}
-   
+
 	FILE *getFSFile(char const * filename, Bit32u *ksize, Bit32u *bsize,bool tryload=false) {
+
 		Bit8u error = tryload?1:0;
 		FILE* tmpfile = getFSFile_mounted(filename,ksize,bsize,&error);
 		if(tmpfile) return tmpfile;
@@ -1337,6 +1371,7 @@ private:
 	}
 
 	void printError(void) {
+
 		WriteOut(MSG_Get("PROGRAM_BOOT_PRINT_ERROR"));
 	}
 
@@ -1354,148 +1389,302 @@ private:
      }
 
 public:
-   
-	void Run(void) {
-		//Hack To allow long commandlines
-		ChangeToLongCmd();
-		/* In secure mode don't allow people to boot stuff. 
-		 * They might try to corrupt the data on it */
-		if(control->SecureMode()) {
-			WriteOut(MSG_Get("PROGRAM_CONFIG_SECURE_DISALLOW"));
-			return;
-		}
 
-		FILE *usefile_1=NULL;
-		FILE *usefile_2=NULL;
-		Bitu i=0; 
-		Bit32u floppysize=0;
-		Bit32u rombytesize_1=0;
-		Bit32u rombytesize_2=0;
-		Bit8u drive = 'A';
-		std::string cart_cmd="";
+	void Run(void) {     
+    //Hack To allow long commandlines
+    ChangeToLongCmd();
 
-		if(!cmd->GetCount()) {
-			printError();
-			return;
-		}
-		WriteOut(MSG_Get("PROGRAM_BOOT_START_DRIVE"));
-		while(i<cmd->GetCount()) {
-			if(cmd->FindCommand(i+1, temp_line)) {
-				if((temp_line == "-l") || (temp_line == "-L") || (temp_line == "-cdrom")) {
-					/* Specifying drive... next argument then is the drive */
-					i++;
-					if(cmd->FindCommand(i+1, temp_line)) {
-						drive=toupper(temp_line[0]);
-						if ((drive != 'A') && (drive != 'C') && (drive != 'D') && (drive != 'E')) {
-							printError();
-							return;
-						}
+    /* In secure mode don't allow people to boot stuff. */
+    if(control->SecureMode()) {
+        WriteOut(MSG_Get("PROGRAM_CONFIG_SECURE_DISALLOW"));
+        return;
+    }
 
-					} else {
-						printError();
-						return;
-					}
-					i++;
-					continue;
-				}
+    FILE *usefile_1 = NULL;
+    FILE *usefile_2 = NULL;
+    Bitu i = 0;
+    Bit32u floppysize = 0;
+    Bit32u rombytesize_1 = 0;
+    Bit32u rombytesize_2 = 0;
+    Bit8u drive = 'A';
+    std::string cart_cmd = "";
+    bool el_torito_requested = false;
+    char el_torito_cd = 0;
 
-				if((temp_line == "-e") || (temp_line == "-E")) {
-					/* Command mode for PCJr cartridges */
-					i++;
-					if(cmd->FindCommand(i + 1, temp_line)) {
-						for(size_t ct = 0;ct < temp_line.size();ct++) temp_line[ct] = toupper(temp_line[ct]);
-						cart_cmd = temp_line;
-					} else {
-						printError();
-						return;
-					}
-					i++;
-					continue;
-				}
+    if(!cmd->GetCount()) {
+        printError();
+        return;
+    }
+  
+    WriteOut(MSG_Get("PROGRAM_BOOT_START_DRIVE"));
 
-				if ( i >= MAX_SWAPPABLE_DISKS ) {
-					return; //TODO give a warning.
-				}
-				
 
-				
-				if (strlen (temp_line.c_str()) != 0 ){		
-					WriteOut(MSG_Get("PROGRAM_BOOT_IMAGE_OPEN"), sGetFileName(temp_line).c_str());
-					swapInNextDisk(true, true, false);	
-				
-								
-					Bit32u rombytesize;
-					FILE *usefile = getFSFile(temp_line.c_str(), &floppysize, &rombytesize);
-					if(usefile != NULL) {
-						delete diskSwap[i];
-						diskSwap[i] = new imageDisk(usefile, (Bit8u *)temp_line.c_str(), floppysize, false);
-						if (usefile_1==NULL) {
-							usefile_1=usefile;
-							rombytesize_1=rombytesize;
-						} else {
-							usefile_2=usefile;
-							rombytesize_2=rombytesize;
-						}
-					} else {
-						if (strlen (temp_line.c_str()) != 0 ){					
-							WriteOut(MSG_Get("PROGRAM_BOOT_IMAGE_NOT_OPEN"), temp_line.c_str());						
-							return;
-						}
-					}
-				}
-			}
-			i++;
-		}
+    //-------------------- Argumente parsen --------------------
+    while(i < cmd->GetCount()) { 
+        if(cmd->FindCommand(i+1, temp_line)) {
 
-		swapPosition = 0;
+            if((temp_line == "-l") || (temp_line == "-L")) {
+                i++;
+                if(cmd->FindCommand(i+1, temp_line)) {
+                    drive = toupper(temp_line[0]);
+                    if ((drive != 'A') && (drive != 'C') && (drive != 'D') && (drive != 'E') &&
+                        (drive != 'F') && (drive != 'G') && (drive != 'H')) {
+                        printError();
+                        return;
+                    }
+                    // Wenn über ImgMount ein Boot Floppy Emulation gefunden wurde (ElTorito CD Boot)
+                    if (CDRomBootAssign && CDRomIsElTorito && (CDRomBootDrive >= 'D' && CDRomBootDrive <= 'Z')){
+                      
+                      //WriteOut("\n Boot from CD/DVD detected on drive %c:\n", CDRomBootDrive);
+                      WriteOut(MSG_Get("EL_TORITO_BOOTRECORD_DETECT_BOOTCD"), CDRomBootDrive);
 
-		swapInDisks();		
+                      Bit32u timeout    = 10;          // Sekunden (kann man auf 3–10 ändern)
+                      Bit16u keycode    = 0;
+                      bool boot_from_cd = false;
+                          
+                      while (timeout < -1) {
+                        //WriteOut("\r Press any key to boot from CDRom...(%2u)",timeout);
+                        WriteOut(MSG_Get("EL_TORITO_BOOTRECORD_FEEDBACK"), timeout);
+                        
 
-		if(imageDiskList[drive-65]==NULL) {
-			WriteOut(MSG_Get("PROGRAM_BOOT_UNABLE"), drive);
-			return;
-		}
+                        // 1 Sekunde lang auf Taste prüfen
+                        Bit32u start_ticks = GetTicks();
+                        while ((GetTicks() - start_ticks) < 1000) {
+                            CALLBACK_Idle();
 
-		bootSector bootarea;
-		imageDiskList[drive-65]->Read_Sector(0,0,1,(Bit8u *)&bootarea);
-		if ((bootarea.rawdata[0]==0x50) && (bootarea.rawdata[1]==0x43) && (bootarea.rawdata[2]==0x6a) && (bootarea.rawdata[3]==0x72)) {
-			if (machine!=MCH_PCJR) WriteOut(MSG_Get("PROGRAM_BOOT_CART_WO_PCJR"));
-			else {
-				Bit8u rombuf[65536];
-				Bits cfound_at=-1;
-				if (cart_cmd!="") {
-					/* read cartridge data into buffer */
-					fseek(usefile_1,0x200L, SEEK_SET);
-					fread(rombuf, 1, rombytesize_1-0x200, usefile_1);
+                            if (BIOS_Keyboard_Pending()) {
+                              BIOS_Keyboard_GetKey(keycode);	// Taste aus dem Puffer nehmen
+                              //LOG_MSG("\nBIOS_Keyboard_GetKey %u\n", keycode);
+                              if (keycode == 283){
+                                boot_from_cd = false;
+                                timeout = 0;
+                                break;
+                              }else{
+                                boot_from_cd = true;
+                                break;
+                              }
+                            }
+                        }
+                                
+                        if (boot_from_cd) break;
+                          timeout--;
+                      }
+                      WriteOut("\r                                         "); // Löscht die Vorige Zeile
+                      
+                      if (boot_from_cd){
+                        el_torito_requested = true;
+                        el_torito_cd = CDRomBootDrive;
+                        drive = 'A';
+                      }
+                    }
+                } else {
+                    printError();
+                    return;
+                }
+                i++;
+                continue;
+            }
 
-					char cmdlist[1024];
-					cmdlist[0]=0;
-					Bitu ct=6;
-					Bits clen=rombuf[ct];
-					char buf[257];
-					if (cart_cmd=="?") {
-						while (clen!=0) {
-							strncpy(buf,(char*)&rombuf[ct+1],clen);
-							buf[clen]=0;
-							upcase(buf);
-							strcat(cmdlist," ");
-							strcat(cmdlist,buf);
-							ct+=1+clen+3;
-							if (ct>sizeof(cmdlist)) break;
-							clen=rombuf[ct];
-						}
-						if (ct>6) {
-							WriteOut(MSG_Get("PROGRAM_BOOT_CART_LIST_CMDS"),cmdlist);
-						} else {
-							WriteOut(MSG_Get("PROGRAM_BOOT_CART_NO_CMDS"));
-						}
-						for(Bitu dct=0;dct<MAX_SWAPPABLE_DISKS;dct++) {
-							delete diskSwap[dct];
-							diskSwap[dct]=NULL;
-						}
-						//fclose(usefile_1); //delete diskSwap closes the file
-						return;
-					} else {
+            if((temp_line == "-e") || (temp_line == "-E")) {
+                /* Command mode for PCJr cartridges */
+                i++;
+                if(cmd->FindCommand(i + 1, temp_line)) {
+                    for(size_t ct = 0; ct < temp_line.size(); ct++)
+                        temp_line[ct] = toupper(temp_line[ct]);
+                    cart_cmd = temp_line;
+                } else {
+                    printError();
+                    return;
+                }
+                i++;
+                continue;
+            }
+
+            if (i >= MAX_SWAPPABLE_DISKS) {
+                return; // TODO: Warning geben
+            }             
+              
+            if (strlen(temp_line.c_str()) != 0) {
+              WriteOut(MSG_Get("PROGRAM_BOOT_IMAGE_OPEN"), sGetFileName(temp_line).c_str());
+              swapInNextDisk(true, true, false);
+
+              Bit32u rombytesize;
+              FILE *usefile = getFSFile(temp_line.c_str(), &floppysize, &rombytesize);
+              if(usefile != NULL) {
+                delete diskSwap[i];
+                diskSwap[i] = new imageDisk(usefile, (Bit8u *)temp_line.c_str(), floppysize, false);
+                if (usefile_1 == NULL) {
+                  usefile_1 = usefile;
+                  rombytesize_1 = rombytesize;
+                } else {
+                  usefile_2 = usefile;
+                  rombytesize_2 = rombytesize;
+                }
+              } else {
+                WriteOut(MSG_Get("PROGRAM_BOOT_IMAGE_NOT_OPEN"), temp_line.c_str());
+                return;
+              }              
+            }
+        }
+        i++;
+    }
+    swapPosition = 0;
+    swapInDisks();	
+
+    //================================================================================
+    // El Torito Support
+    //================================================================================
+    if (el_torito_requested || (drive >= 'D' && drive <= 'Z')) {
+
+        char try_cd = el_torito_requested ? el_torito_cd : (char)drive;
+
+        bool GetMSCDEXDrive(unsigned char drive_letter, CDROM_Interface **_cdrom);
+        CDROM_Interface *src_drive = NULL;
+
+        
+        if (GetMSCDEXDrive(try_cd - 'A', &src_drive)) {
+            //WriteOut(MSG_Get("EL_TORITO_BOOTRECORD_SEARCH"), try_cd);                      
+
+            unsigned long boot_record_sector = 0;
+            unsigned long el_torito_base = 0;
+
+            if (!ElTorito_ScanForBootRecord(src_drive, boot_record_sector, el_torito_base)) {
+                WriteOut(MSG_Get("EL_TORITO_BOOTRECORD_ERROR_NOTFOUND"));
+                return;
+            }
+
+            unsigned char entries[2048];
+            if (!src_drive->ReadSectorsHost(entries, false, el_torito_base, 1)) {
+                WriteOut(MSG_Get("EL_TORITO_BOOTRECORD_ERROR_NOCATALOG"));            
+                return;
+            }
+
+            unsigned long el_torito_floppy_base = ~0UL;
+            unsigned char el_torito_floppy_type = 0xFF;
+            // Boot Catalog nach bootfähigem x86-Floppy-Eintrag durchsuchen
+            for (int ent = 0; ent < 64; ent++) {
+                unsigned char *entry = entries + (ent * 32);
+
+                // Bootable entry?
+                if (entry[0] == 0x88) {
+                    unsigned char media_type = entry[1] & 0x0F;
+
+                    // Wir unterstützen nur Floppy-Emulation (1=1.2MB, 2=1.44MB, 3=2.88MB)
+                    if (media_type >= 1 && media_type <= 3) {
+                        el_torito_floppy_type = media_type;
+                        el_torito_floppy_base =
+                            ( unsigned long)entry[8] |
+                            ((unsigned long)entry[9]  <<  8) |
+                            ((unsigned long)entry[10] << 16) |
+                            ((unsigned long)entry[11] << 24);
+                            
+                            unsigned short load_segment = (( unsigned int)entry[2]) +
+                                                          (((unsigned int)entry[3]) << 8 );
+                            unsigned char system_type   = entry[4];
+                            unsigned short sector_count = (( unsigned int)entry[6]) +
+                                                          (((unsigned int)entry[7]) << 8 );
+                            
+                            unsigned long load_rba      = (( unsigned int)entry[8]) +
+                                                          (((unsigned int)entry[9]) << 8 ) +
+                                                          (((unsigned int)entry[10])<< 16) +
+                                                          (((unsigned int)entry[11])<< 24);
+                              
+                                LOG_MSG("\nElTorito BootCD Entry:\n"
+                                "  - Bootable x86 record Mediatype = %u\n"
+                                "  -            Load_segment       = 0x%04x\n"
+                                "  -            system_type        = 0x%02x\n"
+                                "  -            sector_count       = %u\n"
+                                "  -            load_rba           = %lu\n",
+                                media_type,load_segment,system_type,sector_count,load_rba);
+											                            
+                        break;
+                    }
+                }
+            }
+
+            if (el_torito_floppy_base == ~0UL) {
+                WriteOut(MSG_Get("EL_TORITO_BOOTRECORD_ERROR_NOBOOT"));
+                return;
+            }
+
+            //WriteOut("Altes A: entfernen\n");
+            if (imageDiskList[0] != NULL) {
+                delete imageDiskList[0];
+                imageDiskList[0] = NULL;
+            }         
+            //WriteOut("El-Torito-Floppy als A: einhaengen\n");
+            imageDiskList[0] = new imageDiskElToritoFloppy(
+                (unsigned char)try_cd,
+                el_torito_floppy_base,
+                el_torito_floppy_type
+            );		
+            drive = 'A';
+            //WriteOut(MSG_Get("PROGRAM_IMGMOUNT_EL_TORITO_BOOTRECORD_BOOT_SUCCESS"), el_torito_floppy_type); 
+            
+        }
+    }
+    //================================================================================
+    
+    if(imageDiskList[drive-65] == NULL) {
+        WriteOut(MSG_Get("PROGRAM_BOOT_UNABLE"), drive);
+        return;
+    }
+
+    bootSector bootarea;
+    imageDiskList[drive-65]->Read_Sector(0,0,1,(Bit8u *)&bootarea);
+    
+    if ((bootarea.rawdata[0]==0x50) && (bootarea.rawdata[1]==0x43) &&
+        (bootarea.rawdata[2]==0x6a) && (bootarea.rawdata[3]==0x72)) {
+
+        //--------------- PCJr Cartridge Pfad (unverändert) ---------------
+        if (machine != MCH_PCJR) WriteOut(MSG_Get("PROGRAM_BOOT_CART_WO_PCJR"));
+        else {
+          
+          Bit8u rombuf[65536];
+          Bits cfound_at = -1;
+          
+          if (cart_cmd!="") {
+            
+            /* read cartridge data into buffer */
+            fseek(usefile_1,0x200L, SEEK_SET);
+            fread(rombuf, 1, rombytesize_1-0x200, usefile_1);
+
+            char cmdlist[1024];
+            char buf[257];
+            
+            cmdlist[0] = 0;
+            Bitu ct    = 6;
+            Bits clen  = rombuf[ct];
+
+            if (cart_cmd=="?") {
+              
+              while (clen!=0) {
+                strncpy(buf,(char*)&rombuf[ct+1],clen);
+                buf[clen] = 0;
+                upcase(buf);
+                strcat(cmdlist," ");
+                strcat(cmdlist,buf);
+                ct += 1 + clen + 3;
+                
+                if (ct>sizeof(cmdlist)) break;
+                  clen=rombuf[ct];
+                  
+              }
+            
+            if (ct>6) {
+              WriteOut(MSG_Get("PROGRAM_BOOT_CART_LIST_CMDS"),cmdlist);
+            } else {
+              WriteOut(MSG_Get("PROGRAM_BOOT_CART_NO_CMDS"));
+            }
+						
+            for(Bitu dct=0;dct<MAX_SWAPPABLE_DISKS;dct++) {
+              delete diskSwap[dct];
+              diskSwap[dct]=NULL;
+            }
+              //fclose(usefile_1); //delete diskSwap closes the file
+            return;
+            
+          } else {
 						while (clen!=0) {
 							strncpy(buf,(char*)&rombuf[ct+1],clen);
 							buf[clen]=0;
@@ -1513,7 +1702,9 @@ public:
 							if (ct>sizeof(cmdlist)) break;
 							clen=rombuf[ct];
 						}
-						if (cfound_at<=0) {
+						
+            if (cfound_at<=0) {
+              
 							if (ct>6) {
 								WriteOut(MSG_Get("PROGRAM_BOOT_CART_LIST_CMDS"),cmdlist);
 							} else {
@@ -1528,20 +1719,23 @@ public:
 						}
 					}
 				}
-				/* DOSBox-MB IMGMAKE patch. ========================================================================= */
+				
+        /* DOSBox-MB IMGMAKE patch. ================================= */
 				if((bootarea.rawdata[0]==0) && (bootarea.rawdata[1]==0)) {
 					WriteOut_NoParsing("PROGRAM_BOOT_UNABLE");
 					return;
 				}				
-				/* DOSBox-MB IMGMAKE patch. ========================================================================= */				
-				disable_umb_ems_xms();
+				/* DOSBox-MB IMGMAKE patch. ============================= END */				
+				
+        disable_umb_ems_xms();
 				void PreparePCJRCartRom(void);
 				PreparePCJRCartRom();
 
 				if (usefile_1==NULL) return;
 
 				Bit32u sz1,sz2;
-				FILE *tfile = getFSFile("system.rom", &sz1, &sz2, true);
+				
+        FILE *tfile = getFSFile("system.rom", &sz1, &sz2, true);
 				if (tfile!=NULL) {
 					fseek(tfile, 0x3000L, SEEK_SET);
 					Bit32u drd=(Bit32u)fread(rombuf, 1, 0xb000, tfile);
@@ -1608,23 +1802,34 @@ public:
 				}
 			}
 		} else {
+      
 			disable_umb_ems_xms();
 			void RemoveEMSPageFrame(void);
 			RemoveEMSPageFrame();
-			WriteOut(MSG_Get("PROGRAM_BOOT_BOOT"), drive);
-			for(i=0;i<512;i++) real_writeb(0, 0x7c00 + i, bootarea.rawdata[i]);
+      
+      if (!el_torito_requested){
+        WriteOut(MSG_Get("PROGRAM_BOOT_BOOT"), drive);
+      }else{
+        WriteOut(MSG_Get("EL_TORITO_BOOTRECORD_SEARCH"), CDRomBootDrive);
+      }
+      
+      
+			for(i=0;i<512;i++)
+        real_writeb(0, 0x7c00 + i, bootarea.rawdata[i]);
 
-			/* create appearance of floppy drive DMA usage (Demon's Forge) */
-			if (!IS_TANDY_ARCH && floppysize!=0) GetDMAChannel(2)->tcount=true;
+     /* create appearance of floppy drive DMA usage (Demon's Forge) */
+      if (!IS_TANDY_ARCH && floppysize != 0)
+        GetDMAChannel(2)->tcount = true;
 
-			/* revector some dos-allocated interrupts */
-			real_writed(0,0x01*4,0xf000ff53);
-			real_writed(0,0x03*4,0xf000ff53);
+      /* revector some dos-allocated interrupts */
+			real_writed(0, 0x01*4, 0xf000ff53);
+			real_writed(0, 0x03*4, 0xf000ff53);
 
 			SegSet16(cs, 0);
 			reg_ip = 0x7c00;
 			SegSet16(ds, 0);
 			SegSet16(es, 0);
+      
 			/* set up stack at a safe place */
 			SegSet16(ss, 0x7000);
 			reg_esp = 0x100;
@@ -1637,13 +1842,13 @@ public:
 							
 			isVirtualModus = true;/* Boot -> We are in Virtual Mode*/
 		}
+   
 	}
 };
 
 static void BOOT_ProgramStart(Program * * make) {
 	*make=new BOOT;
 }
-
 
 class LOADROM : public Program {
 public:
@@ -1778,7 +1983,7 @@ static void BIOS_ProgramStart(Program * * make) {
 	*make = new BIOSTEST;
 }
 
-/* DOSBox-MB IMGMAKE patch. ========================================================================= */
+/* DOSBox-MB IMGMAKE patch */
 const Bit8u MBR_MSDOS622_DE[] = {
     0xEB,0x3C,0x90,0x4D,0x53,0x44,0x4F,0x53,0x35,0x2E,0x30,0x00,0x02,0x01,0x01,0x00,
     0x02,0x00,0x02,0x00,0x00,0xF8,0xA0,0x00,0x20,0x00,0x02,0x00,0x20,0x00,0x00,0x00,
@@ -2925,7 +3130,7 @@ public:
 void RESCAN::Run(void) 
 {
 	bool all = false;
-	
+
 	Bit8u drive = DOS_GetDefaultDrive();
 	
 	if(cmd->FindCommand(1,temp_line)) {
@@ -3006,125 +3211,6 @@ static void INTRO_ProgramStart(Program * * make) {
 	*make=new INTRO;
 }
 
-bool ElTorito_ChecksumRecord(unsigned char *entry/*32 bytes*/) {
-	unsigned int word,chk=0,i;
-
-	for (i=0;i < 16;i++) {
-		word = ((unsigned int)entry[0]) + ((unsigned int)entry[1] << 8);
-		chk += word;
-		entry += 2;
-	}
-	chk &= 0xFFFF;
-	return (chk == 0);
-}
-
-		/************************************************************************************* EL_TORITO */
-bool ElTorito_ScanForBootRecord(CDROM_Interface *drv,unsigned long &boot_record,unsigned long &el_torito_base) {
-	char buffer[2048];
-	unsigned int sec;
-
-	for (sec=16;sec < 32;sec++) {
-		if (!drv->ReadSectorsHost(buffer,false,sec,1))
-			break;
-
-		/* stop at terminating volume record */
-		if (buffer[0] == 0xFF) break;
-
-		/* match boot record and whether it conforms to El Torito */
-		if (buffer[0] == 0x00 && memcmp(buffer+1,"CD001",5) == 0 && buffer[6] == 0x01 &&
-			memcmp(buffer+7,"EL TORITO SPECIFICATION\0\0\0\0\0\0\0\0\0",32) == 0) {
-			boot_record = sec;
-			el_torito_base = (unsigned long)buffer[71] +
-					((unsigned long)buffer[72] << 8UL) +
-					((unsigned long)buffer[73] << 16UL) +
-					((unsigned long)buffer[74] << 24UL);
-
-			return true;
-		}
-	}
-
-	return false;
-}
-
-
-/* C++ class implementing El Torito floppy emulation */
-class imageDiskElToritoFloppy : public imageDisk {
-public:
-	/* Read_Sector and Write_Sector take care of geometry translation for us,
-	 * then call the absolute versions. So, we override the absolute versions only */
-	virtual  uint8_t Read_AbsoluteSector(uint32_t sectnum, void * data) {
-		unsigned char buffer[2048];
-
-		bool GetMSCDEXDrive(unsigned char drive_letter,CDROM_Interface **_cdrom);
-
-		CDROM_Interface *src_drive=NULL;
-		if (!GetMSCDEXDrive(CDROM_drive-'A',&src_drive)) return 0x05;
-
-		if (!src_drive->ReadSectorsHost(buffer,false,cdrom_sector_offset+(sectnum>>2)/*512 byte/sector to 2048 byte/sector conversion*/,1))
-			return 0x05;
-
-		memcpy(data,buffer+((sectnum&3)*512),512);
-		return 0x00;
-	}
-	virtual uint8_t Write_AbsoluteSector(uint32_t sectnum,const void * data) {
-        (void)sectnum;//UNUSED
-        (void)data;//UNUSED
-        return 0x05; /* fail, read only */
-	}
-	imageDiskElToritoFloppy(unsigned char new_CDROM_drive,unsigned long new_cdrom_sector_offset,unsigned char floppy_emu_type) : imageDisk((FILE *)NULL,NULL,0,false), CDROM_drive(new_CDROM_drive), cdrom_sector_offset(new_cdrom_sector_offset), floppy_type(floppy_emu_type) {
-        diskimg = NULL;
-        sector_size = 512;
-        class_id = ID_EL_TORITO_FLOPPY;
-
-		if (floppy_emu_type == 1) { /* 1.2MB */
-			heads = 2;
-			cylinders = 80;
-			sectors = 15;
-		}
-		else if (floppy_emu_type == 2) { /* 1.44MB */
-			heads = 2;
-			cylinders = 80;
-			sectors = 18;
-		}
-		else if (floppy_emu_type == 3) { /* 2.88MB */
-			heads = 2;
-			cylinders = 80;
-			sectors = 36; /* FIXME: right? */
-		}
-		else {
-			heads = 2;
-			cylinders = 69;
-			sectors = 14;
-			fprintf(stderr,"BUG! unsupported floppy_emu_type in El Torito floppy object\n");
-		}
-
-		diskSizeK = ((uint64_t)heads * cylinders * sectors * sector_size) / 1024;
-		active = true;
-	}
-	virtual ~imageDiskElToritoFloppy() {
-	}
-
-	unsigned long cdrom_sector_offset;
-	unsigned char CDROM_drive;
-	unsigned char floppy_type;
-	uint64_t diskSizeK = 0;
-/*
-	int class_id;
-
-	bool hardDrive;
-	bool active;
-	FILE *diskimg;
-	std::string diskname;
-	Bit8u floppytype;
-
-	Bit32u sector_size;
-	Bit32u heads,cylinders,sectors;
-	Bit32u reserved_cylinders;
-	Bit64u current_fpos; */
-};
-		/************************************************************************************* EL_TORITO */
-
-/* //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
 inline bool ExistsHDD (const std::string& name) {
   struct stat buffer;   
   return (stat (name.c_str(), &buffer) == 0); 
@@ -3136,16 +3222,24 @@ void IDE_InfoConnect(std::string type, int ide_index, bool ide_slave, bool autoc
 	std::string sIDEChannel="--";
 	std::string sIDEAutoCon="--";	
 	std::string sIDEHDType ="--";	
+  std::string sDescType  ="";
+  if (type == "iso") {
+    sDescType = "CD-Rom (ISO,CUE,CHD)";
+  } else if (type == "autohdd" || type == "hdd") {
+    sDescType = "Harddrive Image";
+  } else {
+    sDescType = type;
+  }  
 			
 	switch ( ide_index ) {
-		case 0 : { sIDEIndex ="1:Primary"		; break; }
-		case 1 : { sIDEIndex ="2:Seconadry"		; break; } 
-		case 2 : { sIDEIndex ="3:Tertiary"		; break; }
-		case 3 : { sIDEIndex ="4:Quaternary"	; break; }
-		case 4 : { sIDEIndex ="5:Quinternary"	; break; }
-		case 5 : { sIDEIndex ="6:Sexternary"	; break; }
-		case 6 : { sIDEIndex ="7:Septernary"	; break; }
-		case 7 : { sIDEIndex ="8:Octernary"		; break; }
+		case 0 : { sIDEIndex ="1: Primary"		; break; }
+		case 1 : { sIDEIndex ="2: Seconadry"	; break; } 
+		case 2 : { sIDEIndex ="3: Tertiary"		; break; }
+		case 3 : { sIDEIndex ="4: Quaternary"	; break; }
+		case 4 : { sIDEIndex ="5: Quinternary"; break; }
+		case 5 : { sIDEIndex ="6: Sexternary"	; break; }
+		case 6 : { sIDEIndex ="7: Septernary"	; break; }
+		case 7 : { sIDEIndex ="8: Octernary"	; break; }
 		default: sIDEIndex   ="";	
 	}
 			
@@ -3159,10 +3253,12 @@ void IDE_InfoConnect(std::string type, int ide_index, bool ide_slave, bool autoc
 		sIDEAutoCon = "[Mode: via Jumper]";
 	}			
 			
-	LOG_MSG( "\nIDE Plug'n'Play ------------------------------------\n"
-			 "\tType        : %s\n"
-			 "\tCable       : %s\n"
-			 "\tConnected as: %s [%s]\n", type.c_str(), sIDEIndex.c_str() ,sIDEChannel.c_str(), sIDEAutoCon.c_str());			
+	LOG_MSG( "IDE Plug'n'Play\n"
+			 "\tType     : %s\n"
+			 "\tCable    : %s\n"
+       "\tChannel  : %s\n"
+			 "\tConnected: %s\n",
+   sDescType.c_str(), sIDEIndex.c_str() ,sIDEChannel.c_str(), sIDEAutoCon.c_str());
 }
 /* //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
 class IMGMOUNT : public Program {
@@ -3198,23 +3294,14 @@ public:
 		signed char ide_index	= -1;
 		std::string ideattach	="auto";
 		/************************************************************************************* IDE Emulation */
-		unsigned long el_torito_floppy_base=~0UL;
-		unsigned char el_torito_floppy_type=0xFF;		
-		char el_torito_cd_drive = 0;
-		std::string el_torito;		
-		/************************************************************************************* EL_TORITO */
 		
 		std::string type="hdd";
 		
 		/* DOSBox-MB IMGMAKE patch. ========================================================================= */
-		/* 
-			default to floppy for drive letters A and B and numbers 0 and 1
-		*/
+		/* default to floppy for drive letters A and B and numbers 0 and 1 */
 		
 		if (!cmd->FindCommand(1,temp_line) || (temp_line.size() > 2) ||	((temp_line.size()>1) && (temp_line[1]!=':'))) {
-			/*
-				drive not valid
-			*/
+			/* drive not valid */
 		} else {
 			Bit8u tdr = toupper(temp_line[0]);
 			
@@ -3222,226 +3309,17 @@ public:
 				
 				type="floppy";
 			}
-		}
-		
-		/************************************************************************************* EL_TORITO */		
-		cmd->FindString("-el-torito",el_torito,true);
-		if (el_torito != "") {
-			el_torito_floppy_base = ~0UL;
-			el_torito_floppy_type = 0xFF;
-			
-			unsigned char entries[2048],*entry,ent_num=0;
-			int header_platform = -1,header_count=0;
-			bool header_final = false;
-			int header_more = -1;
-			
-			el_torito_cd_drive = toupper(el_torito[0]);
-
-			/* must be valid drive letter, C to Z */
-			if (!isalpha(el_torito_cd_drive) || el_torito_cd_drive < 'C') {
-				WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_REQUIRES"));																			
-				return;
-			}
-
-			/* drive must not exist (as a hard drive) */
-			
-			if (imageDiskList[el_torito_cd_drive - 'A'] != NULL)
-			{
-				WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_ALREADY_EXISTS"),el_torito_cd_drive);
-				return;				
-			}
-			
-			bool GetMSCDEXDrive(unsigned char drive_letter,CDROM_Interface **_cdrom);
-
-			/* get the CD-ROM drive */
-			CDROM_Interface *src_drive=NULL;
-			if (!GetMSCDEXDrive(el_torito_cd_drive - 'A', &src_drive))			
-			{
-				WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NOT_CDROM"),el_torito_cd_drive);				
-				return;
-			}
-
-			/* FIXME: We only support the floppy emulation mode at this time.
-			 *        "Superfloppy" or hard disk emulation modes are not yet implemented */
-			if (type != "floppy")
-			{			
-				WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NEED_FLOPPY"));
-				return;
-			}
-
-			/* Okay. Step #1: Scan the volume descriptors for the Boot Record. */
-			unsigned long el_torito_base = 0,boot_record_sector = 0;
-			if (!ElTorito_ScanForBootRecord(src_drive, boot_record_sector, el_torito_base))
-			{
-				WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NO_BOOTRECORD"));			
-				return;
-			}
-
-			LOG_MSG("ElTorito BootCD Emulation:\n"
-					"Found ISO 9660 Boot Record in sector %lu, pointing to sector %lu\n",boot_record_sector,el_torito_base);
-				
-
-			/* Step #2: Parse the records. Each one is 32 bytes long */
-			if (!src_drive->ReadSectorsHost(entries, false, el_torito_base, 1))
-			{
-				WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_UNREADABLE"));				
-				return;
-			}
-
-			/*
-				for more information about what this loop is doing, read:
-				http://download.intel.com/support/motherboards/desktop/sb/specscdrom.pdf
-			 
-				FIXME:
-				Somebody find me an example of a CD-ROM with bootable code for both x86,
-				PowerPC, and Macintosh.
-				I need an example of such a CD since El Torito allows multiple "headers"
-			    
-				TODO: Is it possible for this record list to span multiple sectors?
-			*/
-			
-			for (ent_num=0;ent_num < (2048/0x20);ent_num++) {
-				entry = entries + (ent_num*0x20);
-
-				if (memcmp(entry,"\0\0\0\0"
-								 "\0\0\0\0"
-								 "\0\0\0\0"
-								 "\0\0\0\0"
-								 "\0\0\0\0"
-								 "\0\0\0\0"
-								 "\0\0\0\0"
-								 "\0\0\0\0",32) == 0)
-					break;
-
-				if (entry[0] == 0x01/*header*/) {
-					if (!ElTorito_ChecksumRecord(entry)) {
-						LOG_MSG("Warning: El Torito checksum error in header(0x01) entry\n");
-						continue;
-					}
-
-					if (header_count != 0) {
-						LOG_MSG("Warning: El Torito has more than one Header/validation entry\n");
-						continue;
-					}
-
-					if (header_final) {
-						LOG_MSG("Warning: El Torito has an additional header past the final header\n");
-						continue;
-					}
-
-					header_more = -1;
-					header_platform = entry[1];
-					LOG_MSG("El Torito entry: first header platform=0x%02x\n",header_platform);
-					header_count++;
-				}
-				else if (entry[0] == 0x90/*header, more follows*/ || entry[0] == 0x91/*final header*/)
-				{
-					if (header_final) {
-						LOG_MSG("Warning: El Torito has an additional header past the final header\n");
-						continue;
-					}
-
-					header_final = (entry[0] == 0x91);
-					header_more = ((unsigned int)entry[2]) + (((unsigned int)entry[3]) << 8);
-					header_platform = entry[1];
-					
-					LOG_MSG("El Torito entry: first header platform=0x%02x more=%u final=%u\n",
-							header_platform,header_more,header_final);
-					
-					header_count++;
-				}
-				else {
-					if (header_more == 0) {
-						LOG_MSG("El Torito entry: Non-header entry count expired, ignoring record 0x%02x\n",entry[0]);
-						continue;
-					}
-					else if (header_more > 0) {
-						header_more--;
-					}
-
-					if (entry[0] == 0x44) {
-						LOG_MSG("El Torito entry: ignoring extension record\n");
-					}
-					else if (entry[0] == 0x00/*non-bootable*/) {
-						LOG_MSG("El Torito entry: ignoring non-bootable record\n");
-					}					
-					else if (entry[0] == 0x88/*bootable*/) {
-						
-							if (header_platform == 0x00/*x86*/) {
-								unsigned char mediatype = entry[1] & 0xF;
-								unsigned short load_segment = ((unsigned int)entry[2]) + (((unsigned int)entry[3]) << 8);
-								unsigned char system_type = entry[4];
-								unsigned short sector_count = ((unsigned int)entry[6]) + (((unsigned int)entry[7]) << 8);
-								unsigned long load_rba = ((unsigned int)entry[8]) + (((unsigned int)entry[9]) << 8) +
-									(((unsigned int)entry[10]) << 16) + (((unsigned int)entry[11]) << 24);
-									
-								WriteOut("\nElTorito BootCD Entry:\n"
-										"  - Bootable x86 record Mediatype = %u\n"
-										"  -            Load_segment       = 0x%04x\n"
-										"  -            system_type        = 0x%02x\n"
-										"  -            sector_count       = %u\n"
-										"  -            load_rba           = %lu\n",
-											mediatype,load_segment,system_type,sector_count,load_rba);
-											
-								LOG_MSG("ElTorito BootCD Entry:\n"
-										" - Bootable x86 record Mediatype = %u\n"
-										" -            Load_segment       = 0x%04x\n"
-										" -            system_type        = 0x%02x\n"
-										" -            sector_count       = %u\n"
-										" -            load_rba           = %lu\n",
-											mediatype,load_segment,system_type,sector_count,load_rba);
-
-								/* already chose one, ignore */
-								if (el_torito_floppy_base != ~0UL)
-									continue;
-
-								if (load_segment != 0 && load_segment != 0x7C0)
-									LOG_MSG("El Torito boot warning: load segments other than 0x7C0 not supported yet\n");
-								
-								if (sector_count != 1)
-									LOG_MSG("El Torito boot warning: sector counts other than 1 are not supported yet\n");
-
-								if (mediatype < 1 || mediatype > 3)
-								{
-									LOG_MSG("El Torito boot entry: media types other than floppy emulation not supported yet\n");
-									continue;
-								}
-
-								el_torito_floppy_base = load_rba;
-								el_torito_floppy_type = mediatype;
-							}
-							else {
-								LOG_MSG("El Torito entry: ignoring bootable non-x86 (platform_id=0x%02x) record\n",header_platform);
-							}
-						}
-					else {
-						LOG_MSG("El Torito entry: ignoring unknown record ID %02x\n",entry[0]);
-					}
-				}
-			}
-
-			if (el_torito_floppy_type == 0xFF || el_torito_floppy_base == ~0UL)
-			{
-				WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NOT_FOUND"));
-				return;
-			}
-			
-		}
-		/************************************************************************************* EL_TORITO */		
-		
+		}	
 		/* DOSBox-MB IMGMAKE patch. ========================================================================= */		
 		std::string fstype="fat";
 		
 		cmd->FindString("-t",type,true);
 		cmd->FindString("-fs",fstype,true);
-
 		
-		if (type == "cdrom"){
-			type = "iso";		 
-			/*
-				Tiny hack for people who like to type -t cdrom
-			*/
+		if (type == "cdrom") {
+      type = "iso";	/* Tiny hack for people who like to type -t cdrom */
 		}
+    
 		Bit8u mediaid;	
 		
 		if (type=="floppy" || type=="hdd" || type=="iso" || type == "autohdd") {
@@ -3458,14 +3336,12 @@ public:
 			 *           to subtract 1 or 2 additional cylinders from the total in the fixed disk param table. the -reservecyl
 			 *           option allows the number we subtract from the total in INT 13H to be set */
 			cmd->FindString("-reservecyl",reservecyl,true);
-			if (reservecyl != ""){
-				
+			if (reservecyl != "") {				
 				reserved_cylinders = atoi(reservecyl.c_str());
 			}
 
-			
 			/************************************************************************************* IDE Emulation */
-			/*                                  DOSBox-X: we allow "-ide" to allow controlling
+			/*  DOSBox-X: we allow "-ide" to allow controlling
 												which IDE controller and slot to attach the hard
 												disk/CD-ROM to
 			*/
@@ -3477,39 +3353,36 @@ public:
 				#endif
 
 				if (ideattach == "auto") {
-
-					if (type == "floppy") {
+          
+					if (type != "floppy" || type != "iso" || type != "cdrom") {            
+						//IDE_Auto(ide_index, ide_slave);
+						//IDE_InfoConnect(type, ide_index, ide_slave, true);
 					}
-					else {
-						IDE_Auto(ide_index, ide_slave);
-						IDE_InfoConnect(type, ide_index, ide_slave, true);
-					}
+          
+				}	else if (ideattach != "none" && isdigit(ideattach[0]) && ideattach[0] > '0') {
+          
+          if (type != "floppy" || type != "iso" || type != "cdrom") {
+            #if defined(C_DEBUG)
+              LOG(LOG_IMAGE, LOG_NORMAL)("[%d] IDE Commandline: %s [Digit=%c]", __LINE__, ideattach.c_str(), ideattach[0]);
+            #endif
+            /* takes the form [controller]<m/s> such as: 1m for primary master */
+            ide_index = ideattach[0] - '1';
+            #if defined(C_DEBUG)
+              LOG(LOG_IMAGE, LOG_NORMAL)("[%d] IDE Commandline: %s [Index=%c]", __LINE__, ideattach.c_str(), ideattach[0]);
+            #endif
+            if (ideattach.length() >= 2)
+            {
+              ide_mastr = (ideattach[1] == 'm');
+              ide_slave = (ideattach[1] == 's');
+              if (ide_mastr == true)
+                ide_slave = false;
 
-				}
-				else if (ideattach != "none" && isdigit(ideattach[0]) && ideattach[0] > '0')
-				{
-					#if defined(C_DEBUG)
-						LOG(LOG_IMAGE, LOG_NORMAL)("[%d] IDE Commandline: %s [Digit=%c]", __LINE__, ideattach.c_str(), ideattach[0]);
-					#endif
-					/*
-						takes the form [controller]<m/s> such as: 1m for primary master
-					*/
-					ide_index = ideattach[0] - '1';
-					#if defined(C_DEBUG)
-						LOG(LOG_IMAGE, LOG_NORMAL)("[%d] IDE Commandline: %s [Index=%c]", __LINE__, ideattach.c_str(), ideattach[0]);
-					#endif
-					if (ideattach.length() >= 2)
-					{
-						ide_mastr = (ideattach[1] == 'm');
-						ide_slave = (ideattach[1] == 's');
-						if (ide_mastr == true)
-							ide_slave = false;
-
-						#if defined(C_DEBUG)
-							LOG(LOG_IMAGE, LOG_NORMAL)("[%d] IDE Commandline: %s [Index=%c][Slave=%s]", __LINE__, ideattach.c_str(), ideattach[1], ide_slave?"true":"false");
-						#endif
-					}
-					IDE_InfoConnect(type, ide_index, ide_slave, false);
+              #if defined(C_DEBUG)
+                LOG(LOG_IMAGE, LOG_NORMAL)("[%d] IDE Commandline: %s [Index=%c][Slave=%s]", __LINE__, ideattach.c_str(), ideattach[1], ide_slave?"true":"false");
+              #endif
+            }
+            IDE_InfoConnect(type, ide_index, ide_slave, false);
+          }
 				}
 			}
 			/************************************************************************************* IDE Emulation */			
@@ -3519,12 +3392,10 @@ public:
 				ideattach	= "none";				
 				
 			} else if (type== "iso") {
-				/*
-					str_size="2048,1,65535,0";
-					ignored, see drive_iso.cpp (AllocationInfo)
-				*/
-				mediaid		= 0xF8;		
+				/* str_size="2048,1,65535,0";
+					ignored, see drive_iso.cpp (AllocationInfo)	*/	
 				fstype 		= "iso";
+				mediaid		= 0xF8;	        
 			} 
 						
 			cmd->FindString("-size",str_size,true);		
@@ -3539,9 +3410,7 @@ public:
 				const char * scan = str_size.c_str();
 				Bitu index = 0;
 				Bitu count = 0;
-				/* 
-					Parse the str_size string
-				*/
+				/* Parse the str_size string */
 				while ( *scan && index < 20 && count < 4 ) {
 					
 					if ( *scan == ',' ) {
@@ -3554,7 +3423,6 @@ public:
 					scan++;
 				}
 
-
 				if (count < 4) {
 					number[index] = 0; 					/* always goes correct as index is max 20 at this point.*/
 					sizes[count]  = atoi(number);
@@ -3562,9 +3430,7 @@ public:
 			}
 		
 			if(fstype=="fat" || fstype=="iso") {
-				/* 
-					get the drive letter
-				*/
+				/* get the drive letter	*/
 				if (!cmd->FindCommand(1,temp_line) || (temp_line.size() > 2) || ((temp_line.size()>1) && (temp_line[1]!=':'))) {
 					WriteOut_NoParsing(MSG_Get("PROGRAM_IMGMOUNT_SPECIFY_DRIVE"));
 					return;
@@ -3619,7 +3485,7 @@ public:
 
 						Bit8u dummy;
 						if (!DOS_MakeName(tmp, fullname, &dummy) || strncmp(Drives[dummy]->GetInfo(),"local directory",15)) {
-							WriteOut(MSG_Get("PROGRAM_IMGMOUNT_NON_LOCAL_DRIVE"));	
+							//WriteOut(MSG_Get("PROGRAM_IMGMOUNT_NON_LOCAL_DRIVE"));	
 							WriteOut(MSG_Get("PROGRAM_MOUNT_NOT_FOUND"), ImageCNT, homedir.c_str());	
 							Beep(1568, 200);
 							return;
@@ -3647,21 +3513,13 @@ public:
 				}
 				paths.push_back(temp_line);
 			}
-
-			if (el_torito != "") {
-				if (paths.size() != 0) {					
-					WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NO_FILES"));					
-					return;
-				}
-			}
-			else {
 				if (paths.size() == 0) {
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_SPECIFY_FILE"));				
 					return;	
 				}
+        
 				if (paths.size() == 1)
-					temp_line = paths[0];
-			}
+					temp_line = paths[0];		
 		
 			if (type == "autohdd")
 			{
@@ -3677,7 +3535,7 @@ public:
 					
 					LOG_MSG         ("Error: No Access to HDD %s",temp_line.c_str());
 					LOG_MSG         ("Error: Image is Open and used from another Program?\n");					
-					E_Exit			("No Access to Image and can't open\n%s",temp_line.c_str());
+					E_Exit			    ("No Access to Image and can't open\n%s",temp_line.c_str());
 				}
 									
 				fseeko64(diskfile, 0L, SEEK_END);
@@ -3732,11 +3590,6 @@ public:
 				
 			if(fstype=="fat")
 			{
-				if (el_torito != "")
-				{					
-					WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NO_FSFAT"));			/* <- NTS: Someday!! */
-					return;
-				}								
 				if (imgsizedetect)
 				{
 					/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
@@ -3951,18 +3804,13 @@ public:
 				if (ddn > 0){						
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI1"),drive);																
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI2"),drive);							 
-					
 					for (i = 0; i < paths.size(); i++) {
-						WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI3"), sGetFileName(paths[i]).c_str());	
-						
+						WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI3"), sGetFileName(paths[i]).c_str());
 					}					
-					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI4"));
-					
+					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI4"));					
 				}else{
-					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"), drive, sGetFileName(lfw).c_str());
-					
-				}
-				
+					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"), drive, sGetFileName(lfw).c_str());					
+				}				
 				// Multiple Imagemount ======================================================== END
 				if (paths.size() == 1)
 				{
@@ -3973,11 +3821,16 @@ public:
 					case 1:
 						if (!((fatDrive*)newdrive)->loadedDisk->hardDrive)
 						{
-							if (imageDiskList[drive - 'A'] != NULL) delete imageDiskList[drive - 'A'];
+							if (imageDiskList[drive - 'A'] != NULL)
+                delete imageDiskList[drive - 'A'];
+              
 							imageDiskList[drive - 'A'] = ((fatDrive*)newdrive)->loadedDisk;
+              
 							// If instructed, attach to IDE controller as ATA hard disk
-							if (ide_index >= 0) IDE_Hard_Disk_Attach(ide_index, ide_slave, drive - 'A');
-							updateDPT();
+							if (ide_index >= 0)
+                IDE_Hard_Disk_Attach(ide_index, ide_slave, drive - 'A');
+							
+              updateDPT();
 						}
 						break;
 					case 2:
@@ -3985,23 +3838,21 @@ public:
 						if(((fatDrive *)newdrive)->loadedDisk->hardDrive)
 						{
 							LOG(LOG_IMAGE, LOG_NORMAL)("[%d] loadedDisk->hardDrive", __LINE__);
-							if(imageDiskList[drive - 'A'] != NULL) delete imageDiskList[drive - 'A'];
+							if(imageDiskList[drive - 'A'] != NULL)
+                delete imageDiskList[drive - 'A'];
+              
 							imageDiskList[drive - 'A'] = ((fatDrive *)newdrive)->loadedDisk;
+              
 							// If instructed, attach to IDE controller as ATA hard disk
-							if (ide_index >= 0) IDE_Hard_Disk_Attach(ide_index,ide_slave, drive - 'A');
-							updateDPT();
+							if (ide_index >= 0)
+                IDE_Hard_Disk_Attach(ide_index,ide_slave, drive - 'A');
+							
+              updateDPT();
 						}
 					break;
 					}
 				}
 			} else if (fstype=="iso") {
-
-				if (el_torito != "")
-				{					
-					/* NTS: Will never implement, either */
-					WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NO_FSISO"));
-					return;
-				}
 				
 				if (Drives[drive-'A']) {
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_ALREADY_MOUNTED"));
@@ -4038,26 +3889,52 @@ public:
 				for(ct = 0; ct < isoDisks.size(); ct++) {
 					DriveManager::AppendDisk(drive - 'A', isoDisks[ct]);
 				}
-				DriveManager::InitializeDrive(drive - 'A');
-				
+				DriveManager::InitializeDrive(drive - 'A');	
+        
+
+        if (CDRomBootDrive == 0) {
+          CDRomBootAssign   = true;  //  true = es wurde ein CD-ROM gemountet
+          CDRomBootDrive    = drive; // cdrom_boot_drive  z. B. 'E'
+          CDRomIsElTorito   = false; //  true = bootfähig
+          CDRomElToritoBase = 0;
+          CDRomElTMediaType = 0;
+
+          // Prüfen ob die CD El-Torito bootfähig ist
+          bool GetMSCDEXDrive(unsigned char drive_letter, CDROM_Interface **_cdrom);         
+          CDROM_Interface *cdrom = NULL;
+          if (GetMSCDEXDrive(drive - 'A', &cdrom)) {
+              unsigned long boot_record = 0;
+              unsigned long el_torito_base = 0;
+              
+              if (ElTorito_ScanForBootRecord(cdrom, boot_record, el_torito_base)) {
+                  // Hier kannst du bei Bedarf noch den Boot-Katalog lesen
+                  // und Media Type + Load RBA holen.
+                  // Für den Anfang reicht uns das Flag.
+                  CDRomIsElTorito = true;
+                  CDRomElToritoBase = el_torito_base;
+                  LOG_MSG(" IMGMOUNT: Bootfähige El-Torito CD erkannt auf %c:", drive);
+              }
+          }
+        }
+        //extern bool CDRomIsElTorito;        // /* cdrom_is_el_torito */ true = bootfähig
+      
+        // +++ WICHTIG: Ownership übertragen, Vector leeren +++
+        isoDisks.clear();
 				
 				// Set the correct media byte in the table 
 				mem_writeb(Real2Phys(dos.tables.mediaid) + (drive - 'A') * 9, mediaid);
 				
+				std::string tmp(paths[0]);        
 				int ddn = 0;
-				std::string tmp(paths[0]);
 				
 				for (i = 1; i < paths.size(); i++) {
 					ddn = i;
-				}
-				
-				/*
-					If instructed, attach to IDE controller as ATAPI CD-ROM device
-				*/
+				}				
+				/* If instructed, attach to IDE controller as ATAPI CD-ROM device */
 				if (ide_index >= 0){
 					IDE_CDROM_Attach(ide_index,ide_slave,drive - 'A');
-					IDE_InfoConnect(fstype, ide_index, ide_slave, false);	
-					LOG_MSG("IDE Atapi: CDROM %c: Mounted\n[%s]",drive, tmp.c_str());				
+					IDE_InfoConnect(fstype, ide_index, ide_slave, false);	        
+					//LOG_MSG("IDE Atapi: CDROM %c: Mounted\n[%s]",drive, tmp.c_str());				
 				}
 			
 				// Print status message (success)
@@ -4066,36 +3943,23 @@ public:
 				if (ddn > 0) {
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI5"), drive);
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI2"), drive);
-
 					for (i = 0; i < paths.size(); i++) {
 						WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI3"), sGetFileName(paths[i]).c_str());
 					}
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI4"));
-
 				}
 				else {
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"), drive, sGetFileName(tmp).c_str());
-
 				}
-
+        
+        if (CDRomIsElTorito)
+          WriteOut(MSG_Get("EL_TORITO_IMGMOUNT_FOUND"),drive);
+          
 			} else if (fstype=="none") {
-					
-				
-			} else if (el_torito != "") {
-				
-				newImage = new imageDiskElToritoFloppy((unsigned char)el_torito_cd_drive, el_torito_floppy_base, el_torito_floppy_type);
-				WriteOut("BOOTABLE CDROMS NOT WORKING AT TIME");
-				
 			} else {
-				if (el_torito != "")
-				{
-					WriteOut(MSG_Get("PROGRAM_BOOT_ELCD_NO_FSNON"));					
-					return;
-				}
-				
-				/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
+				/* DOSBox-MB IMGMAKE patch */					
 				FILE *newDisk = fopen64(temp_line.c_str(), "rb+");			
-				/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
+				/* DOSBox-MB IMGMAKE patch */					
 				
 				if (!newDisk)
 				{
@@ -4103,14 +3967,19 @@ public:
 					return;
 				}
 				
-				/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
+				/* DOSBox-MB IMGMAKE patch */					
 				fseeko64(newDisk,0L, SEEK_END);
 				imagesize = (Bit32u)(ftello64(newDisk) / 1024);
-				/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
+				/* DOSBox-MB IMGMAKE patch */					
 
 				newImage = new imageDisk(newDisk, (Bit8u *)temp_line.c_str(), imagesize, (imagesize > 2880));
-				if(imagesize>2880) newImage->Set_Geometry(sizes[2],sizes[3],sizes[1],sizes[0]);				
-				if (reserved_cylinders > 0) newImage->Set_Reserved_Cylinders(reserved_cylinders);
+        
+				if(imagesize>2880)
+          newImage->Set_Geometry(sizes[2],sizes[3],sizes[1],sizes[0]);
+        
+				if (reserved_cylinders > 0)
+          newImage->Set_Reserved_Cylinders(reserved_cylinders);
+        
 			}
 		} else {
 			WriteOut(MSG_Get("PROGRAM_IMGMOUNT_TYPE_UNSUPPORTED"),type.c_str());
@@ -4128,7 +3997,7 @@ public:
 				If instructed, attach to IDE controller as ATA hard disk
 			*/
 			if (ide_index >= 0) {
-				IDE_Hard_Disk_Attach(ide_index,ide_slave,drive-'0');				
+				IDE_Hard_Disk_Attach(ide_index,ide_slave,drive-'0');	     
 				IDE_InfoConnect(fstype, ide_index, ide_slave, false);			
 			}
 			
@@ -4221,62 +4090,16 @@ static void KEYB_ProgramStart(Program * * make) {
 
 
 void DOS_SetupPrograms(void) {
-	/*Add Messages */
-	MSG_Add("PROGRAM_BOOT_ELCD_REQUIRES",
-	        "ElTorito BootCD:\n"
-			"Requires a Proper Drive Letter Corresponding To Your CD-ROM drive\n"
-			);
-	MSG_Add("PROGRAM_BOOT_ELCD_ALREADY_EXISTS",
-	        "ElTorito BootCD:\n"
-			"CD-ROM drive [%c] specified already exists as a non-CD-ROM device\n"
-			);
-	MSG_Add("PROGRAM_BOOT_ELCD_NOT_CDROM",
-	        "ElTorito BootCD:\n"
-			"CD-ROM drive specified is not actually a CD-ROM drive [%c]\n"
-			);
-	MSG_Add("PROGRAM_BOOT_ELCD_NEED_FLOPPY",
-	        "ElTorito BootCD:\n"
-			"must be used with -t floppy at this time\n"
-			);
-	MSG_Add("PROGRAM_BOOT_ELCD_NO_BOOTRECORD",
-	        "ElTorito BootCD:\n"
-			"Boot Record not found\n"
-			);
-
-	MSG_Add("PROGRAM_BOOT_ELCD_UNREADABLE",
-	        "ElTorito BootCD:\n"
-			"Entries unreadable\n"
-			);	
-
-	MSG_Add("PROGRAM_BOOT_ELCD_NOT_FOUND",
-	        "ElTorito BootCD:\n"
-			"Bootable Floppy Not Found\n"
-			);
-
-	MSG_Add("PROGRAM_BOOT_ELCD_NO_FILES",
-	        "ElTorito BootCD:\n"
-			"Do not specify files when mounting virtual floppy disk images from El Torito bootable CDs\n"
-			);
-	MSG_Add("PROGRAM_BOOT_ELCD_NO_FSFAT",
-	        "ElTorito BootCD:\n"
-			"-fs fat mounting not supported\n"
-			);
-	MSG_Add("PROGRAM_BOOT_ELCD_NO_FSISO",
-	        "ElTorito BootCD:\n"
-			"-fs iso mounting not supported\n"
-			);
-	MSG_Add("PROGRAM_BOOT_ELCD_NO_FSNON",
-	        "ElTorito BootCD:\n"
-			"-fs none unexpected path (BUG)\n"
-			);			
-	MSG_Add("PROGRAM_MOUSE_INSTALL","Installed at PS/2 port.\n");
-	MSG_Add("PROGRAM_MOUSE_UNINSTALL","Driver successfully unloaded...\n");
-	MSG_Add("PROGRAM_MOUSE_ERROR","Already installed at PS/2 port.\n");
-	MSG_Add("PROGRAM_MOUSE_NOINSTALLED","Driver is not installed.\n");
-	MSG_Add("PROGRAM_MOUSE_HELP","Turns on/off mouse.\n\nMOUSE [/?] [/U]\n");	
+	/*Add Messages */		
+	MSG_Add("PROGRAM_MOUSE_INSTALL"     ,"Installed at PS/2 port.\n");
+	MSG_Add("PROGRAM_MOUSE_UNINSTALL"   ,"Driver successfully unloaded...\n");
+	MSG_Add("PROGRAM_MOUSE_ERROR"       ,"Already installed at PS/2 port.\n");
+	MSG_Add("PROGRAM_MOUSE_NOINSTALLED" ,"Driver is not installed.\n");
+	MSG_Add("PROGRAM_MOUSE_HELP"        ,"Turns on/off mouse.\n\nMOUSE [/?] [/U]\n");	
+  
 	MSG_Add("PROGRAM_MOUNT_PHYS_CDROMS_NOT_SUPPORTED","Physical CDROMs aren't fully supported. IMGMOUNT may be more useful.\n");
 	
-	MSG_Add("PROGRAM_MOUNT_CDROMS_FOUND","CDROMs found: %d\n");	
+	MSG_Add("PROGRAM_MOUNT_CDROMS_FOUND"," CDROMs found: %d\n");	
 	MSG_Add("PROGRAM_MOUNT_STATUS_FORMAT","%-5s  %-58s %-12s\n");
 
 	MSG_Add("PROGRAM_MOUNT_STATUS_MULTI1","\033[37;1m================= Multiples Mount on Drive %c: =================\033[0m\n"
@@ -4290,60 +4113,72 @@ void DOS_SetupPrograms(void) {
 	                                      "\033[37;1m                  Press\033[32;1m CTRL + F11\033[37;1m to Cycle through CD's\033[0m\n");
 					
 				// Multiple Imagemount ======================================================== BEGIN	
-	MSG_Add("PROGRAM_MOUNT_STATUS_2","\033[34;1m Mount Drive %c:\033[37;1m %s\033[0m\n");
+	MSG_Add("PROGRAM_MOUNT_STATUS_2"  ,"\033[34;1m Mount Drive %c:\033[37;1m %s\033[0m\n");
 	
 	
 				// Multiple Imagemount ======================================================== END	
-	MSG_Add("PROGRAM_MOUNT_STATUS_3","Mount: %s in Drive %c\n");	
-	MSG_Add("PROGRAM_MOUNT_STATUS_1","The currently mounted drives are:\n");
-	MSG_Add("PROGRAM_MOUNT_ERROR_1","Directory %s doesn't exist.\n");
-	MSG_Add("PROGRAM_MOUNT_ERROR_2","%s isn't a directory\n");
-	MSG_Add("PROGRAM_MOUNT_ILL_TYPE","Illegal type %s\n");
+	MSG_Add("PROGRAM_MOUNT_STATUS_3"  ,"Mount: %s in Drive %c\n");	
+	MSG_Add("PROGRAM_MOUNT_STATUS_1"  ,"The currently mounted drives are:\n");
+	MSG_Add("PROGRAM_MOUNT_ERROR_1"   ,"Directory %s doesn't exist.\n");
+	MSG_Add("PROGRAM_MOUNT_ERROR_2"   ,"%s isn't a directory\n");
+	MSG_Add("PROGRAM_MOUNT_ILL_TYPE"  ,"Illegal type %s\n");
 	MSG_Add("PROGRAM_MOUNT_ALREADY_MOUNTED","Drive %c already mounted with %s\n");
+  
 	MSG_Add("PROGRAM_MOUNT_USAGE",
-		"Usage \033[34;1mMOUNT Drive-Letter Local-Directory\033[0m\n"
-		"For example: MOUNT c %s\n"
-		"This makes the directory %s act as the C: drive inside DOSBox.\n"
-		"The directory has to exist.\n");
+		" Usage \033[34;1mMOUNT Drive-Letter Local-Directory\033[0m\n"
+		" For example: MOUNT c %s\n"
+		" This makes the directory %s act as the C: drive inside DOSBox.\n"
+		" The directory has to exist.\n");
+    
 	MSG_Add("PROGRAM_MOUNT_STATUS_OVERLEY","\033[34;1m Mount Drive: %c:\033[0m\n");			
 	
-	MSG_Add("PROGRAM_MOUNT_UMOUNT_NOT_MOUNTED","Drive %c isn't mounted.\n");
-	MSG_Add("PROGRAM_MOUNT_UMOUNT_SUCCESS","Drive %c has successfully been removed.\n");
-	MSG_Add("PROGRAM_MOUNT_UMOUNT_NO_VIRTUAL","Virtual Drives can not be unMOUNTed.\n");
-	MSG_Add("PROGRAM_MOUNT_WARNING_WIN","\033[31;1mMounting c:\\ is NOT recommended. Please mount a (sub)directory next time.\033[0m\n");
-	MSG_Add("PROGRAM_MOUNT_WARNING_OTHER","\033[31;1mMounting / is NOT recommended. Please mount a (sub)directory next time.\033[0m\n");
-	MSG_Add("PROGRAM_MOUNT_NOT_FOUND","Image not Found\n [at Position %d] in %s\n");
+	MSG_Add("PROGRAM_MOUNT_UMOUNT_NOT_MOUNTED"  ," Drive %c isn't mounted.\n");
+	MSG_Add("PROGRAM_MOUNT_UMOUNT_SUCCESS"      ," Drive %c has successfully been removed.\n");
+	MSG_Add("PROGRAM_MOUNT_UMOUNT_NO_VIRTUAL"   ," Virtual Drives can not be unMOUNTed.\n");
+	MSG_Add("PROGRAM_MOUNT_WARNING_WIN"         ,"\033[31;1m Mounting c:\\ is NOT recommended. Please mount a (sub)directory next time.\033[0m\n");
+	MSG_Add("PROGRAM_MOUNT_WARNING_OTHER"       ,"\033[31;1m Mounting / is NOT recommended. Please mount a (sub)directory next time.\033[0m\n");
+	MSG_Add("PROGRAM_MOUNT_NOT_FOUND"           ,"\033[31;1m [ERROR] Image not Found\n [at Position %d] in %s\033[0m\n\n");
 	
-	MSG_Add("PROGRAM_MOUNT_OVERLAY_NO_BASE","\033[35;1m Overlay    : \033[0m\nA normal directory needs to be MOUNTed first before an overlay can be added on top.\n");
-	MSG_Add("PROGRAM_MOUNT_OVERLAY_INCOMPAT_BASE","\033[35;1m Overlay    : \033[0m\nThe overlay is NOT compatible with the drive that is specified.\n");
-	MSG_Add("PROGRAM_MOUNT_OVERLAY_MIXED_BASE","\033[35;1m Overlay    : \033[0m\nThe overlay needs to be specified using the same addressing as the underlying drive. No mixing of relative and absolute paths.");
-	MSG_Add("PROGRAM_MOUNT_OVERLAY_SAME_AS_BASE","\033[35;1m Overlay    : \033[0m\nThe overlay directory can not be the same as underlying drive.\n");
-	MSG_Add("PROGRAM_MOUNT_OVERLAY_GENERIC_ERROR","\033[35;1m Overlay    : \033[0m\nSomething went wrong.\n");
+	MSG_Add("PROGRAM_MOUNT_OVERLAY_NO_BASE"       ,"\033[35;1m Overlay    : \033[0m\nA normal directory needs to be MOUNTed first before an overlay can be added on top.\n");
+	MSG_Add("PROGRAM_MOUNT_OVERLAY_INCOMPAT_BASE" ,"\033[35;1m Overlay    : \033[0m\nThe overlay is NOT compatible with the drive that is specified.\n");
+	MSG_Add("PROGRAM_MOUNT_OVERLAY_MIXED_BASE"    ,"\033[35;1m Overlay    : \033[0m\nThe overlay needs to be specified using the same addressing as the underlying drive. No mixing of relative and absolute paths.");
+	MSG_Add("PROGRAM_MOUNT_OVERLAY_SAME_AS_BASE"  ,"\033[35;1m Overlay    : \033[0m\nThe overlay directory can not be the same as underlying drive.\n");
+	MSG_Add("PROGRAM_MOUNT_OVERLAY_GENERIC_ERROR" ,"\033[35;1m Overlay    : \033[0m\nSomething went wrong.\n");
 	
 	//MSG_Add("PROGRAM_MOUNT_OVERLAY_STATUS","Overlay %s on drive %c mounted.\n");
-	MSG_Add("PROGRAM_MOUNT_OVERLAY_STATUS","\033[35;1m Overlay\033[0m\n\033[35;1m Directory  :\033[0m %s\n\033[35;1m On Drive   :\033[0m %c\n");	
+	MSG_Add("PROGRAM_MOUNT_OVERLAY_STATUS"        ,"\033[35;1m Overlay\033[0m\n\033[35;1m Directory  :\033[0m %s\n\033[35;1m On Drive   :\033[0m %c\n");	
 	
-	MSG_Add("PROGRAM_MEM_CONVEN","%10d Kb free conventional memory\n");
-	MSG_Add("PROGRAM_MEM_EXTEND","%10d Kb free extended memory\n");
-	MSG_Add("PROGRAM_MEM_EXPAND","%10d Kb free expanded memory\n");
-	MSG_Add("PROGRAM_MEM_UPPER","%10d Kb free upper memory in %d blocks (largest UMB %d Kb)\n");
+	MSG_Add("PROGRAM_MEM_CONVEN"," %10d Kb free conventional memory\n");
+	MSG_Add("PROGRAM_MEM_EXTEND"," %10d Kb free extended memory\n");
+	MSG_Add("PROGRAM_MEM_EXPAND"," %10d Kb free expanded memory\n");
+	MSG_Add("PROGRAM_MEM_UPPER" ," %10d Kb free upper memory in %d blocks (largest UMB %d Kb)\n");
 
-	MSG_Add("PROGRAM_LOADFIX_ALLOC","%d kb allocated.\n");
-	MSG_Add("PROGRAM_LOADFIX_DEALLOC","%d kb freed.\n");
-	MSG_Add("PROGRAM_LOADFIX_DEALLOCALL","Used memory freed.\n");
-	MSG_Add("PROGRAM_LOADFIX_ERROR","Memory allocation error.\n");
+	MSG_Add("PROGRAM_LOADFIX_ALLOC"     ," %d kb allocated.\n");
+	MSG_Add("PROGRAM_LOADFIX_DEALLOC"   ," %d kb freed.\n");
+	MSG_Add("PROGRAM_LOADFIX_DEALLOCALL"," Used memory freed.\n");
+	MSG_Add("PROGRAM_LOADFIX_ERROR"     ," Memory allocation error.\n");
 
-	MSG_Add("MSCDEX_SUCCESS"," MSCDEX installed...\n");
-	MSG_Add("MSCDEX_ERROR_MULTIPLE_CDROMS","MSCDEX: Failure: Drive-letters of multiple CD-ROM drives have to be continuous.\n");
-	MSG_Add("MSCDEX_ERROR_NOT_SUPPORTED","MSCDEX: Failure: Not yet supported.\n");
-	MSG_Add("MSCDEX_ERROR_PATH","MSCDEX: Specified location is not a CD-ROM drive.\n");
-	MSG_Add("MSCDEX_ERROR_OPEN","MSCDEX: Failure: Invalid file or unable to open.\n");
-	MSG_Add("MSCDEX_TOO_MANY_DRIVES","MSCDEX: Failure: Too many CD-ROM drives (max: 5). MSCDEX Installation failed.\n");
-	MSG_Add("MSCDEX_LIMITED_SUPPORT","MSCDEX: Mounted subdirectory: limited support.\n");
-	MSG_Add("MSCDEX_INVALID_FILEFORMAT","MSCDEX: Failure: File is either no ISO/CUE image or contains errors.\n");
-	MSG_Add("MSCDEX_UNKNOWN_ERROR","MSCDEX: Failure: Unknown error.\n");
+	MSG_Add("MSCDEX_SUCCESS"              ," \nMSCDEX installed...\n");
+	MSG_Add("MSCDEX_ERROR_MULTIPLE_CDROMS"," MSCDEX: Failure: Drive-letters of multiple CD-ROM drives have to be continuous.\n");
+	MSG_Add("MSCDEX_ERROR_NOT_SUPPORTED"  ," MSCDEX: Failure: Not yet supported.\n");
+	MSG_Add("MSCDEX_ERROR_PATH"           ," MSCDEX: Specified location is not a CD-ROM drive.\n");
+	MSG_Add("MSCDEX_ERROR_OPEN"           ," MSCDEX: Failure: Invalid file or unable to open.\n");
+	MSG_Add("MSCDEX_TOO_MANY_DRIVES"      ," MSCDEX: Failure: Too many CD-ROM drives (max: 5). MSCDEX Installation failed.\n");
+	MSG_Add("MSCDEX_LIMITED_SUPPORT"      ," MSCDEX: Mounted subdirectory: limited support.\n");
+	MSG_Add("MSCDEX_INVALID_FILEFORMAT"   ," MSCDEX: Failure: File is either no ISO/CUE image or contains errors.\n");
+	MSG_Add("MSCDEX_UNKNOWN_ERROR"        ," MSCDEX: Failure: Unknown error.\n");
 
-	MSG_Add("PROGRAM_RESCAN_SUCCESS","Drive cache cleared.\n");
+ 
+  MSG_Add("EL_TORITO_BOOTRECORD_DETECT_BOOTCD"  ,"\n\033[39;1m Boot from CD/DVD detected on drive \033[36;1m%c:\033[37;1m ...\033[0m\n");
+  MSG_Add("EL_TORITO_BOOTRECORD_FEEDBACK"       ,"\r\033[39;1m Press any key to boot from CDRom...(%2u) [Escape aborts]\033[0m");
+  MSG_Add("EL_TORITO_BOOTRECORD_SEARCH"         ,"\n\033[37;1m Boot from CD-Rom \033[36;1m%c:\033[37;1m ...\033[0m\n\n");
+  MSG_Add("EL_TORITO_BOOTRECORD_ERROR_NOTFOUND" ,"\033[31;1m [ERROR] No Valid Boot record found\033[0m\n");
+  MSG_Add("EL_TORITO_BOOTRECORD_ERROR_NOCATALOG","\033[31;1m [ERROR] Boot catalog could not be read.\033[0m\n");
+  MSG_Add("EL_TORITO_BOOTRECORD_ERROR_NOBOOT"   ,"\033[31;1m [ERROR] Bootable Floppy not found.\033[0m\n");
+  MSG_Add("EL_TORITO_BOOTRECORD_BOOT_SUCCESS"   ,"\033[00;1m Bootable Floppy (Type %u) successfully mounted as A:.\033[0m\n");
+  MSG_Add("EL_TORITO_IMGMOUNT_FOUND"            ,"\033[37;1m Found Bootable CD in \033[36;1m%c:\033[0m\n\n");
+  
+	MSG_Add("PROGRAM_RESCAN_SUCCESS"," Drive cache cleared.\n");
 
 	MSG_Add("PROGRAM_INTRO",
 		"\033[2J\033[32;1mWelcome to DOSBox\033[0m, an x86 emulator with sound and graphics.\n"
@@ -4493,14 +4328,15 @@ MSG_Add("PROGRAM_INTRO_SPECIAL_MASCHINES",
 		"\033[33;1mCTRL-ALT-F2\033[0m : Change Contrast/Brightness\n"
 	);
 	
-	MSG_Add("PROGRAM_BIOS_SPECIFY","Must specify BIOS file to load.\n");
-	MSG_Add("PROGRAM_BIOS_ERROR_LOAD","Can't open a file");	
+	MSG_Add("PROGRAM_BIOS_SPECIFY"    ,"Must specify BIOS file to load.\n");
+	MSG_Add("PROGRAM_BIOS_ERROR_LOAD" ,"Can't open a file");	
 	MSG_Add("PROGRAM_BIOS_ERROR_LARGE","BIOS File too large");		
 
 				
-	MSG_Add("PROGRAM_BOOT_NOT_EXIST","Bootdisk file does not exist.  Failing.\n");
-	MSG_Add("PROGRAM_BOOT_NOT_OPEN","Cannot open bootdisk file.  Failing.\n");
+	MSG_Add("PROGRAM_BOOT_NOT_EXIST"      ,"Bootdisk file does not exist.  Failing.\n");
+	MSG_Add("PROGRAM_BOOT_NOT_OPEN"       ,"Cannot open bootdisk file.  Failing.\n");
 	MSG_Add("PROGRAM_BOOT_WRITE_PROTECTED","Image file is read-only! Might create problems.\n");
+  
 	MSG_Add("PROGRAM_BOOT_PRINT_ERROR",
 	        "This command boots DOSBox from either a floppy or hard disk image.\n\n"
 		    "For this command, one can specify a succession of floppy disks swappable\n"
@@ -4512,14 +4348,14 @@ MSG_Add("PROGRAM_INTRO_SPECIAL_MASCHINES",
 		    "The syntax of this command is:\n\n"
 		    "\033[34;1mBOOT [diskimg1.img diskimg2.img] [-l driveletter]\033[0m\n"
 		   );
-	MSG_Add("PROGRAM_BOOT_START_DRIVE", "\033[34;1mAuto Detecting Images... \033[0m\n" );		
-	MSG_Add("PROGRAM_BOOT_UNABLE","\033[31;1mUnable to Boot off of Drive %c ...\033[0m\n");
-	MSG_Add("PROGRAM_BOOT_IMAGE_OPEN", "\033[34;1mAdded: \033[0m\033[37;1m%s\033[0m\n");	
-	MSG_Add("PROGRAM_BOOT_IMAGE_NOT_OPEN","\033[31;1m -- Can not Open --\n \"%s\" \033[0m\n");	
-	MSG_Add("PROGRAM_BOOT_BOOT","\n\033[37;1mBooting from Drive %c:...\033[0m\n");
-	MSG_Add("PROGRAM_BOOT_CART_WO_PCJR","PCjr cartridge found, but machine is not PCjr");
-	MSG_Add("PROGRAM_BOOT_CART_LIST_CMDS","Available PCjr cartridge commandos:%s");
-	MSG_Add("PROGRAM_BOOT_CART_NO_CMDS","No PCjr cartridge commandos found");
+	MSG_Add("PROGRAM_BOOT_START_DRIVE"    , "\033[34;1m Startup Drives... \033[0m\n" );		
+	MSG_Add("PROGRAM_BOOT_UNABLE"         , "\033[31;1m Unable to Boot off of Drive %c:\033[0m\n");
+	MSG_Add("PROGRAM_BOOT_IMAGE_OPEN"     , "\033[34;1m Added: \033[0m\033[37;1m%s\033[0m\n");	
+	MSG_Add("PROGRAM_BOOT_IMAGE_NOT_OPEN" , "\033[31;1m -- Can not Open --\n \"%s\" \033[0m\n");	
+	MSG_Add("PROGRAM_BOOT_BOOT"           , "\n\033[37;1m Booting from Drive \033[36;1m%c:\033[37;1m ...\033[0m\n\n");
+	MSG_Add("PROGRAM_BOOT_CART_WO_PCJR"   , "PCjr cartridge found, but machine is not PCjr");
+	MSG_Add("PROGRAM_BOOT_CART_LIST_CMDS" , "Available PCjr cartridge commandos:%s");
+	MSG_Add("PROGRAM_BOOT_CART_NO_CMDS"   , "No PCjr cartridge commandos found");
 						 
 	MSG_Add("PROGRAM_LOADROM_SPECIFY_FILE","Must specify ROM file to load.\n");
 	MSG_Add("PROGRAM_LOADROM_CANT_OPEN","ROM file not accessible.\n");
@@ -4542,7 +4378,7 @@ MSG_Add("PROGRAM_INTRO_SPECIAL_MASCHINES",
 		"Use parameter -size bps,spc,hpc,cyl to specify the geometry.\n");
 		
 /* DOSBox-MB IMGMAKE patch. ========================================================================= */		
-	MSG_Add("PROGRAM_IMGMOUNT_AUTODET_VALUES","Image geometry auto detection: -size %u,%u,%u,%u\n");		
+	MSG_Add("PROGRAM_IMGMOUNT_AUTODET_VALUES"," Image geometry auto detection: -size %u,%u,%u,%u\n");		
 /* DOSBox-MB IMGMAKE patch. ========================================================================= */
 	
 	MSG_Add("PROGRAM_IMGMOUNT_TYPE_UNSUPPORTED","Type \"%s\" is unsupported. Specify \"hdd\" or \"floppy\" or\"iso\".\n");
@@ -4553,8 +4389,9 @@ MSG_Add("PROGRAM_INTRO_SPECIAL_MASCHINES",
 	MSG_Add("PROGRAM_IMGMOUNT_ALREADY_MOUNTED","Drive already mounted at that letter.\n");
 	MSG_Add("PROGRAM_IMGMOUNT_CANT_CREATE","Can't create drive from file.\n");
 	MSG_Add("PROGRAM_IMGMOUNT_MOUNT_NUMBER","Drive number %d mounted as %s\n");
-	MSG_Add("PROGRAM_IMGMOUNT_NON_LOCAL_DRIVE", "The image must be on a host or local drive.\n");
+	MSG_Add("PROGRAM_IMGMOUNT_NON_LOCAL_DRIVE", " \nThe image must be on a host or local drive.\n");
 	MSG_Add("PROGRAM_IMGMOUNT_MULTIPLE_NON_CUEISO_FILES", "Using multiple files is only supported for cue/iso images.\n");
+
 
 
 /* DOSBox-MB IMGMAKE patch. ========================================================================= */	

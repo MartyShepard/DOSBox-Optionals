@@ -235,6 +235,28 @@ static bool check_key(Bit16u &code) {
 		bit 0 =1 last code read was E1h
 	*/
 
+// Nicht-blockierend Taste prüfen, ob eine Taste im Puffer liegt
+bool BIOS_Keyboard_Pending(void) {
+    Bit16u start, end, head, tail;
+
+    if (machine == MCH_PCJR) {
+        start = 0x1e;
+        end   = 0x3e;
+    } else {
+        start = mem_readw(BIOS_KEYBOARD_BUFFER_START);
+        end   = mem_readw(BIOS_KEYBOARD_BUFFER_END);
+    }
+
+    head = mem_readw(BIOS_KEYBOARD_BUFFER_HEAD);
+    tail = mem_readw(BIOS_KEYBOARD_BUFFER_TAIL);
+
+    return (head != tail);
+}
+
+// Eine Taste aus dem Puffer holen (und entfernen)
+bool BIOS_Keyboard_GetKey(Bit16u &code) {
+    return get_key(code);		// nutzt die vorhandene static-Funktion
+}
 
 /* the scancode is in reg_al */
 static Bitu IRQ1_Handler(void) {
