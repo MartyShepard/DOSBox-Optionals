@@ -455,6 +455,10 @@ public:
 				(table.block.base << 12) + ((lin_page & 0x3ff) * 4),
 				faultcode);
 
+      // CPU-Zustand nach dem Fault erneut bestimmen
+      const bool newIsUser = ((cpu.cpl & cpu.mpl) == 3);
+      const bool newWp     = (cpu.cr0 & 0x10000) != 0;
+
 			// Nach dem Fault neu laden
 			InitPageCheckPresence(lin_addr, writing, table, entry);
 
@@ -463,7 +467,7 @@ public:
 				(entry.block.us << 1) |  entry.block.wr
 			];
 
-			ft_index = access | (writing ? 8 : 0) | (isUser ? 4 : 0) | (wp ? 16 : 0);
+			ft_index = access | (writing ? 8 : 0) | (newIsUser  ? 4 : 0) | (newWp  ? 16 : 0);
 
 			// Immer noch verboten?
 			if (fault_table[ft_index]) {
@@ -694,6 +698,8 @@ public:
 			ft_index = access | (writing ? 8 : 0) | (isUser ? 4 : 0) | (wp ? 16 : 0);
 
 			// --- kritische Prüfung nach dem Fault ---
+      // Damit wird verhindert, dass eine weiterhin schreibgeschützte Seite anschließend
+      // über host_writeb(), host_writew() oder host_writed() beschrieben wird.
 			if (GCC_UNLIKELY(fault_table[ft_index])) {
 				PAGING_UnlinkPages(lin_page, 1);
 				return false;
