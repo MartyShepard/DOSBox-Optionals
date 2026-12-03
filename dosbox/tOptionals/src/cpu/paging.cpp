@@ -436,8 +436,8 @@ public:
 		X86PageEntry entry;
 		InitPageCheckPresence(lin_addr, writing, table, entry);
 
-		const bool isUser = ((cpu.cpl & cpu.mpl) == 3);
-		const bool wp     = (cpu.cr0 & 0x10000) != 0;
+		bool isUser = ((cpu.cpl & cpu.mpl) == 3);
+		bool wp     = (cpu.cr0 & 0x10000) != 0;
 
 		Bit8u access = translate_array[
 			(table.block.us << 3) | (table.block.wr << 2) |
@@ -450,24 +450,25 @@ public:
 			Bit8u faultcode = 0x01 |
 			                  (writing ? 0x02 : 0x00) |
 			                  (isUser  ? 0x04 : 0x00);
-
+      
 			PAGING_PageFault(lin_addr,
 				(table.block.base << 12) + ((lin_page & 0x3ff) * 4),
 				faultcode);
 
-      // CPU-Zustand nach dem Fault erneut bestimmen
-      const bool newIsUser = ((cpu.cpl & cpu.mpl) == 3);
-      const bool newWp     = (cpu.cr0 & 0x10000) != 0;
-
 			// Nach dem Fault neu laden
 			InitPageCheckPresence(lin_addr, writing, table, entry);
 
+
+      // CPU-Zustand nach dem Fault erneut bestimmen
+      isUser = ((cpu.cpl & cpu.mpl) == 3);
+      wp     = (cpu.cr0 & 0x10000) != 0;
+      
 			access = translate_array[
 				(table.block.us << 3) | (table.block.wr << 2) |
 				(entry.block.us << 1) |  entry.block.wr
 			];
 
-			ft_index = access | (writing ? 8 : 0) | (newIsUser  ? 4 : 0) | (newWp  ? 16 : 0);
+			ft_index = access | (writing ? 8 : 0) | (isUser  ? 4 : 0) | (wp  ? 16 : 0);
 
 			// Immer noch verboten?
 			if (fault_table[ft_index]) {
