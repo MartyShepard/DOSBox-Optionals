@@ -30,8 +30,6 @@
 #include "debug.h"
 #include "setup.h"
 
-//bool dosbox_allow_nonrecursive_page_fault = false;
-
 #define LINK_TOTAL		(128*2024)//(64*1024)
 
 #define USERWRITE_PROHIBITED			((cpu.cpl&cpu.mpl)==3)
@@ -72,6 +70,18 @@ static const Bit8u fault_table[32] = {
 	// WP=1
 	0,0,0,0,  1,1,0,0,  1,0,1,0,  1,1,1,0
 };
+
+enum PagingAccessType {
+    PAGING_ACCESS_READ,
+    PAGING_ACCESS_WRITE
+};
+
+enum PagingInitMode {
+    PAGING_INIT_NORMAL,
+    PAGING_INIT_FORCED
+};
+
+PagingBlock paging;
 
 Bitu PageHandler::readb(PhysPt addr) {
 	E_Exit("No byte handler for read from %d",addr);	
@@ -178,18 +188,6 @@ static Bits PageFaultCore(void) {
 #endif
 
 bool first=false;
-
-enum PagingAccessType {
-    PAGING_ACCESS_READ,
-    PAGING_ACCESS_WRITE
-};
-
-enum PagingInitMode {
-    PAGING_INIT_NORMAL,
-    PAGING_INIT_FORCED
-};
-
-PagingBlock paging;
 
 static INLINE bool PagingIsUserAccess(void){
     return ((cpu.cpl & cpu.mpl) == 3);
@@ -323,7 +321,6 @@ static INLINE bool InitPage_CheckUseraccess(Bitu u1,Bitu u2) {
 	}
 }
 
-
 class InitPageHandler : public PageHandler {
 public:
 	InitPageHandler() {
@@ -386,7 +383,6 @@ public:
 			InitPageUpdateLink(needs_reset, addr);
 		}
 	}
-
   
 	bool readb_checked(PhysPt addr, Bit8u * val) {
 		if (InitPageCheckOnly(addr,false)) {
@@ -573,11 +569,12 @@ public:
 		return true;
 	}
   
-	bool InitPageForced(Bitu lin_addr) {
-    Bitu needs_reset = 0;
+  bool InitPageForced(Bitu lin_addr) {
+      Bitu needs_reset = 0;
 
-    // TLB initialisieren, ohne einen echten Schreibzugriff auszuführen.
-    return InitPage(lin_addr, false, needs_reset);
+      // Auch hier nur einen Lesezugriff für die Rechteprüfung simulieren.
+      return InitPage(lin_addr, false, needs_reset);
+  }
 };
 
 class InitPageUserROHandler : public PageHandler {
@@ -781,11 +778,12 @@ public:
 		return true;
 	}
 
-	bool InitPageForced(Bitu lin_addr) {
-    Bitu needs_reset = 0;
+  bool InitPageForced(Bitu lin_addr) {
+      Bitu needs_reset = 0;
 
-    // Auch hier nur einen Lesezugriff für die Rechteprüfung simulieren.
-    return InitPage(lin_addr, false, needs_reset);
+      // TLB initialisieren, ohne einen echten Schreibzugriff auszuführen.
+      return InitPage(lin_addr, false, needs_reset);
+  }
 };
 
 bool PAGING_MakePhysPage(Bitu & page) {
@@ -809,13 +807,11 @@ bool PAGING_MakePhysPage(Bitu & page) {
 static InitPageHandler init_page_handler;
 static InitPageUserROHandler init_page_handler_userro;
 
-
 Bitu PAGING_GetDirBase(void) {
 	return paging.cr3;
 }
 
-bool PAGING_ForcePageInit(Bitu lin_addr)
-{
+bool PAGING_ForcePageInit(Bitu lin_addr) {
     PageHandler * handler = get_tlb_readhandler(lin_addr);
 
     if (handler == &init_page_handler) {
