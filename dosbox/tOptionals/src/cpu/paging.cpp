@@ -30,7 +30,7 @@
 #include "debug.h"
 #include "setup.h"
 
-bool dosbox_allow_nonrecursive_page_fault = false;
+//bool dosbox_allow_nonrecursive_page_fault = false;
 
 #define LINK_TOTAL		(128*2024)//(64*1024)
 
@@ -72,8 +72,6 @@ static const Bit8u fault_table[32] = {
 	// WP=1
 	0,0,0,0,  1,1,0,0,  1,0,1,0,  1,1,1,0
 };
-
-PagingBlock paging;
 
 Bitu PageHandler::readb(PhysPt addr) {
 	E_Exit("No byte handler for read from %d",addr);	
@@ -180,6 +178,26 @@ static Bits PageFaultCore(void) {
 #endif
 
 bool first=false;
+
+enum PagingAccessType {
+    PAGING_ACCESS_READ,
+    PAGING_ACCESS_WRITE
+};
+
+enum PagingInitMode {
+    PAGING_INIT_NORMAL,
+    PAGING_INIT_FORCED
+};
+
+PagingBlock paging;
+
+static INLINE bool PagingIsUserAccess(void){
+    return ((cpu.cpl & cpu.mpl) == 3);
+}
+
+static INLINE bool PagingWriteProtectEnabled(void){
+    return ((cpu.cr0 & 0x10000) != 0);
+}
 
 void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
   /*
@@ -555,33 +573,11 @@ public:
 		return true;
 	}
   
-	void InitPageForced(Bitu lin_addr) {
-		Bitu lin_page=lin_addr >> 12;
-		Bitu phys_page;
-    
-		if (paging.enabled) {
-			X86PageEntry table;
-			X86PageEntry entry;
-			InitPageCheckPresence(lin_addr, false, table, entry);
+	bool InitPageForced(Bitu lin_addr) {
+    Bitu needs_reset = 0;
 
-			if (!table.block.a) {
-				table.block.a=1;		//Set access
-				phys_writed((paging.base.page << 12)  + ((lin_page >> 10) * 4), table.load);
-			}
-			if (!entry.block.a) {
-				entry.block.a=1;		//Set access
-				phys_writed((table.block.base << 12) + ((lin_page & 0x3ff) * 4), entry.load);
-			}
-			phys_page=entry.block.base;
-			// maybe use read-only page here if possible
-		} else {
-			if (lin_page<LINK_START)
-        phys_page = paging.firstmb[lin_page];
-			else
-        phys_page = lin_page;
-		}
-		PAGING_LinkPage(lin_page,phys_page);
-	}
+    // TLB initialisieren, ohne einen echten Schreibzugriff auszuführen.
+    return InitPage(lin_addr, false, needs_reset);
 };
 
 class InitPageUserROHandler : public PageHandler {
@@ -785,33 +781,11 @@ public:
 		return true;
 	}
 
-	// InitPageForced bewusst unverändert gelassen
-	void InitPageForced(Bitu lin_addr) {
-		Bitu lin_page = lin_addr >> 12;
-		Bitu phys_page;
+	bool InitPageForced(Bitu lin_addr) {
+    Bitu needs_reset = 0;
 
-		if (paging.enabled) {
-			X86PageEntry table;
-			X86PageEntry entry;
-			InitPageCheckPresence(lin_addr, true, table, entry);
-
-			if (!table.block.a) {
-				table.block.a = 1;
-				phys_writed((paging.base.page << 12) + ((lin_page >> 10) * 4), table.load);
-			}
-			if (!entry.block.a) {
-				entry.block.a = 1;
-				phys_writed((table.block.base << 12) + ((lin_page & 0x3ff) * 4), entry.load);
-			}
-			phys_page = entry.block.base;
-		} else {
-			if (lin_page < LINK_START)
-				phys_page = paging.firstmb[lin_page];
-			else
-				phys_page = lin_page;
-		}
-		PAGING_LinkPage(lin_page, phys_page);
-	}
+    // Auch hier nur einen Lesezugriff für die Rechteprüfung simulieren.
+    return InitPage(lin_addr, false, needs_reset);
 };
 
 bool PAGING_MakePhysPage(Bitu & page) {
@@ -840,17 +814,19 @@ Bitu PAGING_GetDirBase(void) {
 	return paging.cr3;
 }
 
-bool PAGING_ForcePageInit(Bitu lin_addr) {
-	PageHandler * handler=get_tlb_readhandler(lin_addr);
-	if (handler==&init_page_handler) {
-		init_page_handler.InitPageForced(lin_addr);
-		return true;
-	} else if (handler==&init_page_handler_userro) {
-		PAGING_UnlinkPages(lin_addr>>12,1);
-		init_page_handler_userro.InitPageForced(lin_addr);
-		return true;
-	}
-	return false;
+bool PAGING_ForcePageInit(Bitu lin_addr)
+{
+    PageHandler * handler = get_tlb_readhandler(lin_addr);
+
+    if (handler == &init_page_handler) {
+        return init_page_handler.InitPageForced(lin_addr);
+    }
+    else if (handler == &init_page_handler_userro) {
+        PAGING_UnlinkPages(lin_addr >> 12, 1);
+        return init_page_handler_userro.InitPageForced(lin_addr);
+    }
+
+    return false;
 }
 
 #if defined(USE_FULL_TLB)
