@@ -335,6 +335,15 @@ private:
 
             if (log_count < PTE_WATCH_MAX_LOGS) {
 
+            // Maschinenbytes des PTE-Schreibenden erfassen
+            PhysPt code_addr = SegPhys(cs) + reg_eip;
+
+            Bit8u op[8];
+            Bitu b;
+
+            for (b = 0; b < 8; b++)
+                op[b] = mem_readb(code_addr + b);
+  
                 LOG_MSG(
                     "PTE-WATCH: PTE=%08X "
                     "%08X -> %08X "
@@ -342,7 +351,10 @@ private:
                     "VALUE=%08X "
                     "CS:EIP=%04X:%08X "
                     "CPL=%u MPL=%u "
-                    "CR0=%08X",
+                    "CR0=%08X"
+                    " CSBASE=%08X "
+                    "CODE=%02X %02X %02X %02X "
+                    "%02X %02X %02X %02X ",
 
                     (Bitu)target_addr,
                     (Bitu)old_values[i],
@@ -359,7 +371,18 @@ private:
                     (unsigned)cpu.cpl,
                     (unsigned)cpu.mpl,
 
-                    (Bitu)cpu.cr0
+                    (Bitu)cpu.cr0,
+                    
+                    (Bitu)SegPhys(cs),
+
+                    (unsigned)op[0],
+                    (unsigned)op[1],
+                    (unsigned)op[2],
+                    (unsigned)op[3],
+                    (unsigned)op[4],
+                    (unsigned)op[5],
+                    (unsigned)op[6],
+                    (unsigned)op[7]
                 );
 
                 log_count++;
