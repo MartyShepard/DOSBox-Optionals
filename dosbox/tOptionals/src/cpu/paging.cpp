@@ -352,8 +352,9 @@ private:
 
                 if (cpu.cpl == 0 &&
                     (reg_eip == 0xC0245325 ||
-                     reg_eip == 0xC02454EF) &&
-                    frame_log_count < 8) {
+                     reg_eip == 0xC02454EF ||
+                     reg_eip == 0xC000800F) &&
+                    frame_log_count < 12) {
 
                     PhysPt ss_base = SegPhys(ss);
                     PhysPt frame_addr = ss_base + reg_ebp;
@@ -369,6 +370,29 @@ private:
                         return_addr = mem_readd(frame_addr + 4);
                     }
 
+                    // Zusätzliche Stackwerte für die Aufrufanalyse
+                    Bitu esp0 = mem_readd(ss_base + reg_esp + 0x00);
+                    Bitu esp4 = mem_readd(ss_base + reg_esp + 0x04);
+                    Bitu esp8 = mem_readd(ss_base + reg_esp + 0x08);
+                    Bitu espC = mem_readd(ss_base + reg_esp + 0x0C);
+
+                    Bitu ebp8  = mem_readd(frame_addr + 0x08);
+                    Bitu ebpC  = mem_readd(frame_addr + 0x0C);
+                    Bitu ebp10 = mem_readd(frame_addr + 0x10);
+                    Bitu ebp14 = mem_readd(frame_addr + 0x14);
+
+                    LOG_MSG(
+                        "PTE-WATCH-STACK: "
+                        "EIP=%08X "
+                        "ESP+00=%08X ESP+04=%08X "
+                        "ESP+08=%08X ESP+0C=%08X "
+                        "EBP+08=%08X EBP+0C=%08X "
+                        "EBP+10=%08X EBP+14=%08X",
+                        (Bitu)reg_eip,
+                        esp0, esp4, esp8, espC,
+                        ebp8, ebpC, ebp10, ebp14
+                    );
+                
                     LOG_MSG(
                         "PTE-WATCH-FRAME: "
                         "CS:EIP=%04X:%08X "
@@ -389,6 +413,12 @@ private:
                     frame_log_count++;
                 }
 
+                PhysPt edi_phys = 0;
+
+                if (cpu.cpl == 0 && reg_eip == 0xC000800F) {
+                    edi_phys = PAGING_GetPhysicalAddress(reg_edi);
+                }
+
                 LOG_MSG(
                     "PTE-WATCH: PTE=%08X "
                     "%08X -> %08X "
@@ -404,7 +434,8 @@ private:
                     "ECX=%08X EDX=%08X "
                     "ESI=%08X EDI=%08X "
                     "EBP=%08X ESP=%08X "
-                    "FLAGS=%08X CHANGED=%u",
+                    "FLAGS=%08X CHANGED=%u"
+                    " EDI_PHYS=%08X",
 
                     (Bitu)target_addr,
                     (Bitu)old_values[i],
@@ -442,7 +473,8 @@ private:
                     (Bitu)reg_ebp,
                     (Bitu)reg_esp,
                     (Bitu)reg_flags,
-                    (unsigned)(old_values[i] != new_value)
+                    (unsigned)(old_values[i] != new_value),
+                    (Bitu)edi_phys
                 );
 
                 log_count++;
