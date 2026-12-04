@@ -439,7 +439,7 @@ private:
 
                                 // Größeren Windows-Kernel-Codebereich erfassen
                                 Bitu dump_start = 0xC0007FA0;
-                                Bitu dump_size  = 0x100;
+                                Bitu dump_size  = 0x180;
 
                                 for (b = 0; b < dump_size; b += 8) {
 
