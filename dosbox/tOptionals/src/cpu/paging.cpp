@@ -238,7 +238,12 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
           "PFTRACE-CODE: LIN=%08X CS:EIP=%04X:%08X "
           "BYTES=%02X %02X %02X %02X %02X %02X %02X %02X "
           "EAX=%08X EBX=%08X ECX=%08X EDX=%08X "
-          "ESI=%08X EDI=%08X EBP=%08X ESP=%08X",
+          "ESI=%08X EDI=%08X EBP=%08X ESP=%08X"
+          " VM=%u FLAGS=%08X "
+          "CSBASE=%08X "
+          "DS=%04X DSBASE=%08X "
+          "ES=%04X ESBASE=%08X "
+          "SS=%04X SSBASE=%08X",
 
           (Bitu)lin_addr,
           (Bitu)SegValue(cs),
@@ -260,7 +265,21 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
           (Bitu)reg_esi,
           (Bitu)reg_edi,
           (Bitu)reg_ebp,
-          (Bitu)reg_esp
+          (Bitu)reg_esp,
+          
+          (unsigned)((reg_flags & FLAG_VM) != 0),
+          (Bitu)reg_flags,
+
+          (Bitu)SegPhys(cs),
+
+          (Bitu)SegValue(ds),
+          (Bitu)SegPhys(ds),
+
+          (Bitu)SegValue(es),
+          (Bitu)SegPhys(es),
+
+          (Bitu)SegValue(ss),
+          (Bitu)SegPhys(ss)          
       );
 
       pf_code_trace_count++;
