@@ -437,23 +437,18 @@ private:
                                 Bitu b;
                                 Bitu k;
 
-                                // Die ersten 0xB4 Bytes der Kernelroutine lesen.
-                                // Das entspricht dem Bereich bis zur bekannten
-                                // Rücksprungadresse C0008174.
+                                // Größeren Windows-Kernel-Codebereich erfassen
+                                Bitu dump_start = 0xC0007FA0;
+                                Bitu dump_size  = 0x100;
 
-                                for (b = 0; b < 0xB4; b += 8) {
+                                for (b = 0; b < dump_size; b += 8) {
 
                                     Bit8u code[8];
 
                                     for (k = 0; k < 8; k++) {
-
-                                        if ((b + k) < 0xB4) {
-                                            code[k] = mem_readb(
-                                                SegPhys(cs) + call_target + b + k
-                                            );
-                                        } else {
-                                            code[k] = 0;
-                                        }
+                                        code[k] = mem_readb(
+                                            SegPhys(cs) + dump_start + b + k
+                                        );
                                     }
 
                                     LOG_MSG(
@@ -462,7 +457,7 @@ private:
                                         "%02X %02X %02X %02X "
                                         "%02X %02X %02X %02X",
 
-                                        (Bitu)(call_target + b),
+                                        (Bitu)(dump_start + b),
 
                                         (unsigned)code[0],
                                         (unsigned)code[1],
