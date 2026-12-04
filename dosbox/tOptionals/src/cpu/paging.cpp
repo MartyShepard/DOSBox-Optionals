@@ -189,6 +189,280 @@ static Bits PageFaultCore(void) {
 
 bool first=false;
 
+// =============================================================
+// PTE WRITE WATCHPOINT
+// =============================================================
+
+#define PTE_WATCH_MAX_TARGETS 3
+#define PTE_WATCH_MAX_LOGS    80
+
+class PTEWatchPageHandler : public PageHandler {
+public:
+
+    PTEWatchPageHandler() {
+        flags = 0;
+
+        watched_page = 0;
+        read_page = NULL;
+        write_page = NULL;
+
+        target_count = 0;
+        log_count = 0;
+    }
+
+    void Configure(Bitu phys_page,
+                   Bitu old_flags,
+                   HostPt old_read,
+                   HostPt old_write) {
+
+        watched_page = phys_page;
+
+        read_page = old_read;
+        write_page = old_write;
+
+        // Direkte TLB-Schreibzugriffe verhindern.
+        // Alle Schreibzugriffe laufen über unseren Handler.
+        flags = old_flags & ~PFLAG_WRITEABLE;
+    }
+
+    HostPt GetHostReadPt(Bitu phys_page) {
+        if (phys_page != watched_page)
+            return NULL;
+
+        return read_page;
+    }
+
+    bool AddTarget(Bitu pte_addr) {
+
+        if ((pte_addr >> 12) != watched_page)
+            return false;
+
+        Bitu offset = (pte_addr & 0xFFF) & ~3;
+
+        if (offset > 0xFFC)
+            return false;
+
+        Bitu i;
+
+        for (i = 0; i < target_count; i++) {
+            if (target_offsets[i] == offset)
+                return true;
+        }
+
+        if (target_count >= PTE_WATCH_MAX_TARGETS)
+            return false;
+
+        target_offsets[target_count++] = offset;
+
+        LOG_MSG(
+            "PTE-WATCH: TARGET=%08X",
+            (Bitu)((watched_page << 12) + offset)
+        );
+
+        return true;
+    }
+
+    void writeb(PhysPt addr, Bitu val) {
+        Store(addr, 1, val);
+    }
+
+    void writew(PhysPt addr, Bitu val) {
+        Store(addr, 2, val);
+    }
+
+    void writed(PhysPt addr, Bitu val) {
+        Store(addr, 4, val);
+    }
+
+private:
+
+    void Store(PhysPt lin_addr, Bitu width, Bitu val) {
+
+        // Die PageHandler-Adresse ist linear.
+        // Hier ermitteln wir die tatsächliche physische Adresse.
+        PhysPt phys_addr = PAGING_GetPhysicalAddress(lin_addr);
+
+        Bitu old_values[PTE_WATCH_MAX_TARGETS];
+        bool matched[PTE_WATCH_MAX_TARGETS];
+
+        Bitu i;
+
+        // Alte PTE-Werte sichern.
+        for (i = 0; i < target_count; i++) {
+
+            Bitu target_addr =
+                (watched_page << 12) + target_offsets[i];
+
+            matched[i] =
+                (phys_addr < target_addr + 4) &&
+                ((phys_addr + width) > target_addr);
+
+            if (matched[i])
+                old_values[i] = phys_readd(target_addr);
+        }
+
+        // Tatsächlichen Speicherzugriff ausführen.
+        Bitu offset = phys_addr & 0xFFF;
+
+        switch (width) {
+
+        case 1:
+            host_writeb(write_page + offset, (Bit8u)val);
+            break;
+
+        case 2:
+            host_writew(write_page + offset, (Bit16u)val);
+            break;
+
+        case 4:
+            host_writed(write_page + offset, (Bit32u)val);
+            break;
+        }
+
+        // Neue PTE-Werte vergleichen.
+        for (i = 0; i < target_count; i++) {
+
+            if (!matched[i])
+                continue;
+
+            Bitu target_addr =
+                (watched_page << 12) + target_offsets[i];
+
+            Bitu new_value = phys_readd(target_addr);
+
+            if (old_values[i] == new_value)
+                continue;
+
+            if (log_count < PTE_WATCH_MAX_LOGS) {
+
+                LOG_MSG(
+                    "PTE-WATCH: PTE=%08X "
+                    "%08X -> %08X "
+                    "STORE=%u PHYS=%08X LIN=%08X "
+                    "VALUE=%08X "
+                    "CS:EIP=%04X:%08X "
+                    "CPL=%u MPL=%u "
+                    "CR0=%08X",
+
+                    (Bitu)target_addr,
+                    (Bitu)old_values[i],
+                    (Bitu)new_value,
+
+                    (unsigned)width,
+                    (Bitu)phys_addr,
+                    (Bitu)lin_addr,
+                    (Bitu)val,
+
+                    (Bitu)SegValue(cs),
+                    (Bitu)reg_eip,
+
+                    (unsigned)cpu.cpl,
+                    (unsigned)cpu.mpl,
+
+                    (Bitu)cpu.cr0
+                );
+
+                log_count++;
+            }
+        }
+    }
+
+    Bitu watched_page;
+
+    HostPt read_page;
+    HostPt write_page;
+
+    Bitu target_offsets[PTE_WATCH_MAX_TARGETS];
+    Bitu target_count;
+    Bitu log_count;
+};
+
+static PTEWatchPageHandler pte_watch_handler;
+
+static bool pte_watch_installed = false;
+static Bitu pte_watch_phys_page = 0xFFFFFFFF;
+
+static bool PTEWatch_Arm(Bitu pte_addr) {
+
+    Bitu phys_page = pte_addr >> 12;
+
+    // Bereits installiert?
+    if (pte_watch_installed) {
+
+        if (phys_page != pte_watch_phys_page) {
+
+            LOG_MSG(
+                "PTE-WATCH: DIFFERENT PT PAGE "
+                "OLD=%08X NEW=%08X",
+                (Bitu)(pte_watch_phys_page << 12),
+                (Bitu)(phys_page << 12)
+            );
+
+            return false;
+        }
+
+        return pte_watch_handler.AddTarget(pte_addr);
+    }
+
+    // Liegt die physische Seite innerhalb des RAM?
+    if (phys_page >= MEM_TotalPages()) {
+        LOG_MSG("PTE-WATCH: INVALID RAM PAGE %08X",
+                (Bitu)phys_page);
+        return false;
+    }
+
+    PageHandler *old_handler = MEM_GetPageHandler(phys_page);
+
+    if (!old_handler ||
+        !(old_handler->flags & PFLAG_WRITEABLE)) {
+
+        LOG_MSG("PTE-WATCH: PAGE NOT WRITEABLE %08X",
+                (Bitu)phys_page);
+
+        return false;
+    }
+
+    HostPt old_read =
+        old_handler->GetHostReadPt(phys_page);
+
+    HostPt old_write =
+        old_handler->GetHostWritePt(phys_page);
+
+    if (!old_read || !old_write) {
+        LOG_MSG("PTE-WATCH: NO HOST POINTER");
+        return false;
+    }
+
+    pte_watch_handler.Configure(
+        phys_page,
+        old_handler->flags,
+        old_read,
+        old_write
+    );
+
+    if (!pte_watch_handler.AddTarget(pte_addr))
+        return false;
+
+    MEM_SetPageHandler(
+        phys_page,
+        1,
+        &pte_watch_handler
+    );
+
+    pte_watch_phys_page = phys_page;
+    pte_watch_installed = true;
+
+    // Wichtig: Alte TLB-Zuordnungen verwerfen.
+    PAGING_ClearTLB();
+
+    LOG_MSG(
+        "PTE-WATCH: INSTALLED PHYS_PAGE=%08X",
+        (Bitu)(phys_page << 12)
+    );
+
+    return true;
+}
+
 static INLINE bool PagingIsUserAccess(void){
     return ((cpu.cpl & cpu.mpl) == 3);
 }
@@ -214,6 +488,23 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	entry->page_addr= page_addr;
 	entry->mpl      = cpu.mpl;
   
+  // PTE-Watchpoint für die drei untersuchten
+  // virtuellen Speicherbereiche.
+  //
+  // LIN 00000FA1 = virtuelle Seite 0
+  // LIN 0000126C = virtuelle Seite 1
+  // LIN 0001046E = virtuelle Seite 16
+
+  Bitu watch_lin_page = lin_addr >> 12;
+
+  if (((faultcode & 0x07) == 0x07) &&
+      (watch_lin_page == 0x00 ||
+       watch_lin_page == 0x01 ||
+       watch_lin_page == 0x10)) {
+
+      PTEWatch_Arm(page_addr);
+  }
+
     // Nur die ersten 12 User-Schreibschutzfehler untersuchen
   static Bitu pf_code_trace_count = 0;
 
