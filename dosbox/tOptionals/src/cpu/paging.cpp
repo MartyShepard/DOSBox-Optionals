@@ -194,7 +194,7 @@ bool first=false;
 // =============================================================
 
 #define PTE_WATCH_MAX_TARGETS 3
-#define PTE_WATCH_MAX_LOGS    80
+#define PTE_WATCH_MAX_LOGS    48
 
 class PTEWatchPageHandler : public PageHandler {
 public:
@@ -330,8 +330,11 @@ private:
 
             Bitu new_value = phys_readd(target_addr);
 
-            if (old_values[i] == new_value)
-                continue;
+           // Auch Schreibzugriffe protokollieren,
+           // bei denen sich der Wert nicht verändert.
+           // So erkennen wir auch die nachfolgende OR-Operation.
+           /* if (old_values[i] == new_value)
+                continue;*/
 
             if (log_count < PTE_WATCH_MAX_LOGS) {
 
@@ -354,7 +357,12 @@ private:
                     "CR0=%08X"
                     " CSBASE=%08X "
                     "CODE=%02X %02X %02X %02X "
-                    "%02X %02X %02X %02X ",
+                    "%02X %02X %02X %02X "
+                    " GPR: EAX=%08X EBX=%08X "
+                    "ECX=%08X EDX=%08X "
+                    "ESI=%08X EDI=%08X "
+                    "EBP=%08X ESP=%08X "
+                    "FLAGS=%08X CHANGED=%u",
 
                     (Bitu)target_addr,
                     (Bitu)old_values[i],
@@ -382,7 +390,17 @@ private:
                     (unsigned)op[4],
                     (unsigned)op[5],
                     (unsigned)op[6],
-                    (unsigned)op[7]
+                    (unsigned)op[7],
+                    (Bitu)reg_eax,
+                    (Bitu)reg_ebx,
+                    (Bitu)reg_ecx,
+                    (Bitu)reg_edx,
+                    (Bitu)reg_esi,
+                    (Bitu)reg_edi,
+                    (Bitu)reg_ebp,
+                    (Bitu)reg_esp,
+                    (Bitu)reg_flags,
+                    (unsigned)(old_values[i] != new_value)
                 );
 
                 log_count++;
