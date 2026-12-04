@@ -357,6 +357,53 @@ private:
                     frame_log_count < 12) {
 
                     PhysPt ss_base = SegPhys(ss);
+                    // Rücksprungadresse und drei mögliche Argumente
+                    Bitu caller_ret = mem_readd(ss_base + reg_esp);
+
+                    Bitu caller_arg1 = mem_readd(ss_base + reg_esp + 4);
+                    Bitu caller_arg2 = mem_readd(ss_base + reg_esp + 8);
+                    Bitu caller_arg3 = mem_readd(ss_base + reg_esp + 12);
+
+                    if (reg_eip == 0xC000800F &&
+                        caller_ret >= 0xC0000010 &&
+                        caller_ret < 0xC1000000) {
+
+                        Bit8u caller_code[12];
+                        Bitu b;
+
+                        for (b = 0; b < 12; b++) {
+                            caller_code[b] = mem_readb(
+                                SegPhys(cs) + caller_ret - 12 + b
+                            );
+                        }
+
+                        LOG_MSG(
+                            "PTE-WATCH-CALLER: "
+                            "RET=%08X "
+                            "ARG1=%08X ARG2=%08X ARG3=%08X "
+                            "CODE=%02X %02X %02X %02X "
+                            "%02X %02X %02X %02X "
+                            "%02X %02X %02X %02X",
+
+                            caller_ret,
+                            caller_arg1,
+                            caller_arg2,
+                            caller_arg3,
+
+                            caller_code[0],
+                            caller_code[1],
+                            caller_code[2],
+                            caller_code[3],
+                            caller_code[4],
+                            caller_code[5],
+                            caller_code[6],
+                            caller_code[7],
+                            caller_code[8],
+                            caller_code[9],
+                            caller_code[10],
+                            caller_code[11]
+                        );
+                    }                    
                     PhysPt frame_addr = ss_base + reg_ebp;
 
                     Bitu saved_ebp = 0;
@@ -415,7 +462,10 @@ private:
 
                 PhysPt edi_phys = 0;
 
-                if (cpu.cpl == 0 && reg_eip == 0xC000800F) {
+                if (cpu.cpl == 0 &&
+                    (reg_eip == 0xC000800F ||
+                     reg_eip == 0xC0008012)) {
+
                     edi_phys = PAGING_GetPhysicalAddress(reg_edi);
                 }
 
