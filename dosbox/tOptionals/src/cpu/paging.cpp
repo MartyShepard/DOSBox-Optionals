@@ -214,6 +214,58 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	entry->page_addr= page_addr;
 	entry->mpl      = cpu.mpl;
   
+    // Nur die ersten 12 User-Schreibschutzfehler untersuchen
+  static Bitu pf_code_trace_count = 0;
+
+  if (((faultcode & 0x07) == 0x07) &&
+      (lin_addr < 0x00100000) &&
+      (pf_code_trace_count < 12)) {
+
+      // Lineare Adresse der aktuellen CS:EIP-Instruktion
+      PhysPt code_addr = SegPhys(cs) + reg_eip;
+
+      // Maschinenbytes der fehlerauslösenden Instruktion
+      Bit8u op0 = mem_readb(code_addr + 0);
+      Bit8u op1 = mem_readb(code_addr + 1);
+      Bit8u op2 = mem_readb(code_addr + 2);
+      Bit8u op3 = mem_readb(code_addr + 3);
+      Bit8u op4 = mem_readb(code_addr + 4);
+      Bit8u op5 = mem_readb(code_addr + 5);
+      Bit8u op6 = mem_readb(code_addr + 6);
+      Bit8u op7 = mem_readb(code_addr + 7);
+
+      LOG_MSG(
+          "PFTRACE-CODE: LIN=%08X CS:EIP=%04X:%08X "
+          "BYTES=%02X %02X %02X %02X %02X %02X %02X %02X "
+          "EAX=%08X EBX=%08X ECX=%08X EDX=%08X "
+          "ESI=%08X EDI=%08X EBP=%08X ESP=%08X",
+
+          (Bitu)lin_addr,
+          (Bitu)SegValue(cs),
+          (Bitu)reg_eip,
+
+          (unsigned)op0,
+          (unsigned)op1,
+          (unsigned)op2,
+          (unsigned)op3,
+          (unsigned)op4,
+          (unsigned)op5,
+          (unsigned)op6,
+          (unsigned)op7,
+
+          (Bitu)reg_eax,
+          (Bitu)reg_ebx,
+          (Bitu)reg_ecx,
+          (Bitu)reg_edx,
+          (Bitu)reg_esi,
+          (Bitu)reg_edi,
+          (Bitu)reg_ebp,
+          (Bitu)reg_esp
+      );
+
+      pf_code_trace_count++;
+  }
+
   Bitu entry_before = phys_readd(page_addr);
   
   LOG_MSG(
