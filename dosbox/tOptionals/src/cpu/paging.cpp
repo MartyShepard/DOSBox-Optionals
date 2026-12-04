@@ -330,13 +330,39 @@ private:
 
             Bitu new_value = phys_readd(target_addr);
 
+          // -------------------------------------------------------------
+          // Spezielle Kernel-Untersuchung unabhängig vom Log-Limit
+          // -------------------------------------------------------------
+
+          static Bitu pte_struct_dump_count = 0;
+          static bool pte_watch_limit_reported = false;
+
+          const bool special_kernel_trace =
+              (cpu.cpl == 0 &&
+               reg_eip == 0xC000800F &&
+               pte_struct_dump_count < 4);
+
+          // Einmal melden, wenn das normale Log-Limit erreicht wurde.
+          if (log_count >= PTE_WATCH_MAX_LOGS &&
+              !pte_watch_limit_reported) {
+
+              LOG_MSG(
+                  "PTE-WATCH: LOG LIMIT REACHED "
+                  "EIP=%08X PTE=%08X",
+                  (Bitu)reg_eip,
+                  (Bitu)target_addr
+              );
+
+              pte_watch_limit_reported = true;
+          }
            // Auch Schreibzugriffe protokollieren,
            // bei denen sich der Wert nicht verändert.
            // So erkennen wir auch die nachfolgende OR-Operation.
            /* if (old_values[i] == new_value)
                 continue;*/
 
-            if (log_count < PTE_WATCH_MAX_LOGS) {
+          if (log_count < PTE_WATCH_MAX_LOGS ||
+              special_kernel_trace) {
 
             // Maschinenbytes des PTE-Schreibenden erfassen
             PhysPt code_addr = SegPhys(cs) + reg_eip;
@@ -541,9 +567,7 @@ private:
                 // Windows PTE-Verwaltungsstrukturen untersuchen
                 static Bitu pte_struct_dump_count = 0;
 
-                if (cpu.cpl == 0 &&
-                    reg_eip == 0xC000800F &&
-                    pte_struct_dump_count < 4) {
+                if (cpu.cpl == 0 && pte_struct_dump_count < 4) {
 
                     Bitu old_pt_base = mem_readd(reg_eax - 0x10);
                     Bitu new_pt_base = mem_readd(reg_ebx - 0x10);
@@ -927,7 +951,6 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	entry->mpl      = cpu.mpl;
   
   // PTE-Watchpoint für Windows-User-Schreibschutzseiten
-
   const bool trace_protection =
       ((faultcode & 0x07) == 0x07);
 
@@ -1019,6 +1042,90 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
       pf_code_trace_count++;
   }
 
+  // -------------------------------------------------------------
+  // DOSMGR Page-Fault Diagnose
+  // -------------------------------------------------------------
+
+  if (cpu.cpl == 0 &&
+      (reg_eip == 0xC0245325 ||
+       reg_eip == 0xC024538D)) {
+
+      Bit8u code[16];
+
+      Bitu pf_i;
+
+      PhysPt code_addr = SegPhys(cs) + reg_eip;
+
+      for (pf_i = 0; pf_i < 16; pf_i++)
+          code[pf_i] = mem_readb(code_addr + pf_i);
+
+      PhysPt stack_addr = SegPhys(ss) + reg_esp;
+
+      LOG_MSG(
+          "DOSMGR-PF: "
+          "LIN=%08X ERROR=%02X "
+          "CS:EIP=%04X:%08X "
+          "CR0=%08X CR3=%08X "
+          "PDE_ADDR=%08X PDE=%08X",
+
+          (Bitu)lin_addr,
+          (Bitu)faultcode,
+          (Bitu)SegValue(cs),
+          (Bitu)reg_eip,
+          (Bitu)cpu.cr0,
+          (Bitu)paging.cr3,
+          (Bitu)page_addr,
+          (Bitu)phys_readd(page_addr)
+      );
+
+      LOG_MSG(
+          "DOSMGR-PF-CODE: "
+          "%08X "
+          "%02X %02X %02X %02X "
+          "%02X %02X %02X %02X "
+          "%02X %02X %02X %02X "
+          "%02X %02X %02X %02X",
+
+          (Bitu)reg_eip,
+          code[0], code[1], code[2], code[3],
+          code[4], code[5], code[6], code[7],
+          code[8], code[9], code[10], code[11],
+          code[12], code[13], code[14], code[15]
+      );
+
+      LOG_MSG(
+          "DOSMGR-PF-REGS: "
+          "EAX=%08X EBX=%08X ECX=%08X EDX=%08X "
+          "ESI=%08X EDI=%08X EBP=%08X ESP=%08X "
+          "FLAGS=%08X",
+
+          (Bitu)reg_eax,
+          (Bitu)reg_ebx,
+          (Bitu)reg_ecx,
+          (Bitu)reg_edx,
+          (Bitu)reg_esi,
+          (Bitu)reg_edi,
+          (Bitu)reg_ebp,
+          (Bitu)reg_esp,
+          (Bitu)reg_flags
+      );
+
+      LOG_MSG(
+          "DOSMGR-PF-STACK: "
+          "%08X %08X %08X %08X "
+          "%08X %08X %08X %08X",
+
+          (Bitu)mem_readd(stack_addr + 0),
+          (Bitu)mem_readd(stack_addr + 4),
+          (Bitu)mem_readd(stack_addr + 8),
+          (Bitu)mem_readd(stack_addr + 12),
+          (Bitu)mem_readd(stack_addr + 16),
+          (Bitu)mem_readd(stack_addr + 20),
+          (Bitu)mem_readd(stack_addr + 24),
+          (Bitu)mem_readd(stack_addr + 28)
+      );
+  }
+
   Bitu entry_before = phys_readd(page_addr);
   
   LOG_MSG(
@@ -1050,8 +1157,14 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
       ((faultcode & 0x07) == 0x07) &&
       (lin_addr < 0x00100000);
 
-  if (trace_vga || trace_low_user_write_pf) {
+  // Windows 95: problematische Speicherregion
+  const bool trace_windows_region =
+      (lin_addr >= 0xE1C00000 &&
+       lin_addr <  0xE2100000);
 
+  if (trace_vga ||
+      trace_low_user_write_pf ||
+      trace_windows_region) {
       Bitu entry_after = phys_readd(page_addr);
 
       LOG_MSG(
