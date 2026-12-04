@@ -238,7 +238,14 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 
 	DOSBOX_RunMachine();
   // VGA Page Fault: Zustand nach der Gastbehandlung kontrollieren
-  if (lin_addr >= 0xB8000 && lin_addr < 0xC0000) {
+  const bool trace_vga =
+      (lin_addr >= 0xB8000 && lin_addr < 0xC0000);
+
+  const bool trace_low_user_write_pf =
+      ((faultcode & 0x07) == 0x07) &&
+      (lin_addr < 0x00100000);
+
+  if (trace_vga || trace_low_user_write_pf) {
 
       Bitu entry_after = phys_readd(page_addr);
 
