@@ -538,6 +538,55 @@ private:
                     edi_phys = PAGING_GetPhysicalAddress(reg_edi);
                 }
 
+                // Windows PTE-Verwaltungsstrukturen untersuchen
+                static Bitu pte_struct_dump_count = 0;
+
+                if (cpu.cpl == 0 &&
+                    reg_eip == 0xC000800F &&
+                    pte_struct_dump_count < 4) {
+
+                    Bitu old_pt_base = mem_readd(reg_eax - 0x10);
+                    Bitu new_pt_base = mem_readd(reg_ebx - 0x10);
+
+                    Bit8u old_flags = mem_readb(reg_eax + 0x24);
+                    Bit8u new_flags = mem_readb(reg_ebx + 0x24);
+
+                    Bitu old_aux = mem_readd(reg_eax + 0x30);
+                    Bitu new_aux = mem_readd(reg_ebx + 0x30);
+
+                    Bitu rec00 = mem_readd(reg_edx + 0x00);
+                    Bitu rec04 = mem_readd(reg_edx + 0x04);
+                    Bitu rec08 = mem_readd(reg_edx + 0x08);
+                    Bitu rec0C = mem_readd(reg_edx + 0x0C);
+                    Bitu rec10 = mem_readd(reg_edx + 0x10);
+                    Bitu rec14 = mem_readd(reg_edx + 0x14);
+
+                    LOG_MSG(
+                        "PTE-WATCH-STRUCT: "
+                        "OLD_PT=%08X NEW_PT=%08X "
+                        "OLD_FLAGS=%02X NEW_FLAGS=%02X "
+                        "OLD_AUX=%08X NEW_AUX=%08X "
+                        "REC00=%08X REC04=%08X "
+                        "CALL08=%08X CALL0C=%08X "
+                        "REC10=%08X REC14=%08X",
+
+                        old_pt_base,
+                        new_pt_base,
+                        (unsigned)old_flags,
+                        (unsigned)new_flags,
+                        old_aux,
+                        new_aux,
+                        rec00,
+                        rec04,
+                        rec08,
+                        rec0C,
+                        rec10,
+                        rec14
+                    );
+
+                    pte_struct_dump_count++;
+                }
+
                 LOG_MSG(
                     "PTE-WATCH: PTE=%08X "
                     "%08X -> %08X "
