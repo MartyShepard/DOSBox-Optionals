@@ -561,6 +561,74 @@ private:
                     Bitu rec10 = mem_readd(reg_edx + 0x10);
                     Bitu rec14 = mem_readd(reg_edx + 0x14);
 
+                  // -------------------------------------------------------------
+                  // Tatsächliche Callback-Parameter berechnen
+                  // -------------------------------------------------------------
+
+                  Bitu callback_page_offset =
+                      (rec14 << 12) + mem_readd(reg_ebx + 0x04);
+
+                  Bitu callback_aux_offset = rec04;
+
+                  Bitu callback1_src =
+                      callback_page_offset;
+
+                  Bitu callback1_dst =
+                      old_aux + callback_aux_offset;
+
+                  Bitu callback2_src =
+                      new_aux + callback_aux_offset;
+
+                  Bitu callback2_dst =
+                      callback_page_offset;
+
+                  // Segmentbasen der String-Operationen
+                  Bitu ds_base = SegPhys(ds);
+                  Bitu es_base = SegPhys(es);
+
+                  // Tatsächliche lineare Adressen
+                  Bitu callback1_src_lin = ds_base + callback1_src;
+                  Bitu callback1_dst_lin = es_base + callback1_dst;
+
+                  Bitu callback2_src_lin = ds_base + callback2_src;
+                  Bitu callback2_dst_lin = es_base + callback2_dst;
+
+                  // CH enthält das ursprüngliche PTE-Byte.
+                  // Bit 6 steuert den ersten Callback.
+                  Bitu pte_byte = (reg_ecx >> 8) & 0xff;
+
+                  Bitu callback1_active =
+                      (pte_byte & 0x40) ? 1 : 0;
+
+                  Bitu direction_flag =
+                      (reg_flags & 0x400) ? 1 : 0;
+
+                  LOG_MSG(
+                      "PTE-WATCH-COPYARGS: "
+                      "CH=%02X CB1_ACTIVE=%u DF=%u "
+                      "DS=%04X DSBASE=%08X "
+                      "ES=%04X ESBASE=%08X "
+                      "PAGE=%08X AUX_OFF=%08X "
+                      "CB1_SRC=%08X CB1_DST=%08X "
+                      "CB2_SRC=%08X CB2_DST=%08X",
+
+                      (unsigned)pte_byte,
+                      (unsigned)callback1_active,
+                      (unsigned)direction_flag,
+
+                      (unsigned)SegValue(ds),
+                      (Bitu)ds_base,
+                      (unsigned)SegValue(es),
+                      (Bitu)es_base,
+
+                      (Bitu)callback_page_offset,
+                      (Bitu)callback_aux_offset,
+
+                      (Bitu)callback1_src_lin,
+                      (Bitu)callback1_dst_lin,
+                      (Bitu)callback2_src_lin,
+                      (Bitu)callback2_dst_lin
+);
                     LOG_MSG(
                         "PTE-WATCH-STRUCT: "
                         "OLD_PT=%08X NEW_PT=%08X "
