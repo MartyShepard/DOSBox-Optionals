@@ -1061,6 +1061,40 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 
       PhysPt stack_addr = SegPhys(ss) + reg_esp;
 
+      // -------------------------------------------------------------
+      // Tatsächliche x86-Effektivadressen berechnen
+      // -------------------------------------------------------------
+
+      Bitu ea_offset = 0;
+
+      if (reg_eip == 0xC024538D) {
+          // BTS [ECX + EAX*2], 0
+          ea_offset = reg_ecx + (reg_eax << 1);
+      }
+      else if (reg_eip == 0xC0245325) {
+          // AND [EDI + ESI*4], EDX
+          ea_offset = reg_edi + (reg_esi << 2);
+      }
+
+      Bitu ds_base = SegPhys(ds);
+      Bitu ea_linear = ds_base + ea_offset;
+
+      LOG_MSG(
+          "DOSMGR-PF-EA: "
+          "DS=%04X DSBASE=%08X "
+          "EA_OFFSET=%08X "
+          "EA_LINEAR=%08X "
+          "PF_LINEAR=%08X "
+          "DIFF=%08X",
+
+          (Bitu)SegValue(ds),
+          (Bitu)ds_base,
+          (Bitu)ea_offset,
+          (Bitu)ea_linear,
+          (Bitu)lin_addr,
+          (Bitu)(lin_addr - ea_linear)
+      );
+
       LOG_MSG(
           "DOSMGR-PF: "
           "LIN=%08X ERROR=%02X "
