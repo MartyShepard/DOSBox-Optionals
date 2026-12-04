@@ -567,7 +567,9 @@ private:
                 // Windows PTE-Verwaltungsstrukturen untersuchen
                 static Bitu pte_struct_dump_count = 0;
 
-                if (cpu.cpl == 0 && pte_struct_dump_count < 4) {
+                if (cpu.cpl == 0 &&
+                  reg_eip == 0xC000800F &&
+                  pte_struct_dump_count < 4) {
 
                     Bitu old_pt_base = mem_readd(reg_eax - 0x10);
                     Bitu new_pt_base = mem_readd(reg_ebx - 0x10);
