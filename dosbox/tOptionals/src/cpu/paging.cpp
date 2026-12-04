@@ -858,24 +858,24 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	entry->page_addr= page_addr;
 	entry->mpl      = cpu.mpl;
   
-  // PTE-Watchpoint für die neue Windows-Speicherregion
+  // PTE-Watchpoint für Windows-User-Schreibschutzseiten
 
   const bool trace_protection =
       ((faultcode & 0x07) == 0x07);
 
-  const bool trace_region =
-      (lin_addr >= 0xE1FD0000 &&
-       lin_addr <  0xE2000000);
+  // Die drei zuvor identifizierten Adressbereiche
+  const bool trace_low_region =
+      (lin_addr < 0x00110000);
 
   Bitu current_pte = phys_readd(page_addr);
 
-  // Vorhanden + beschreibbar + Supervisor-Seite
-  const bool supervisor_pte =
-      ((current_pte & 0x07) == 0x03);
+  // Present=1, RW=0, US=1
+  const bool user_readonly_pte =
+      ((current_pte & 0x07) == 0x05);
 
   if (trace_protection &&
-      trace_region &&
-      supervisor_pte) {
+      trace_low_region &&
+      user_readonly_pte) {
 
       PTEWatch_Arm(page_addr);
   }
