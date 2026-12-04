@@ -109,36 +109,63 @@ void write_p3c5(Bitu /*port*/,Bitu val,Bitu iolen) {
 				interface.
 		*/
 		break;
-	case 2:		/* Map Mask */
-		seq(map_mask)=val & 15;
-		vga.config.full_map_mask=FillTable[val & 15];
-		vga.config.full_not_map_mask=~vga.config.full_map_mask;
-		/*
-			0  Enable writes to plane 0 if set
+	case 2:	{	/* Map Mask */
+  
+    Bit8u old_value = seq(map_mask);
+  
+		seq(map_mask)               = val & 15;
+		vga.config.full_map_mask    = FillTable[val & 15];
+		vga.config.full_not_map_mask= ~vga.config.full_map_mask;
+		
+    /*0  Enable writes to plane 0 if set
 			1  Enable writes to plane 1 if set
 			2  Enable writes to plane 2 if set
-			3  Enable writes to plane 3 if set
-		*/
+			3  Enable writes to plane 3 if set*/
+      
+    if (old_value != seq(map_mask)) {
+        LOG_MSG(
+            "VGA-SEQ: REG02 MAP_MASK %02X -> %02X",
+            (unsigned)old_value,
+            (unsigned)seq(map_mask)
+        );
+    }      
 		break;
-	case 3:		/* Character Map Select */
-		{
-			seq(character_map_select)=val;
-			Bit8u font1=(val & 0x3) << 1;
-			if (IS_VGA_ARCH) font1|=(val & 0x10) >> 4;
-			vga.draw.font_tables[0]=&vga.draw.font[font1*8*1024];
-			Bit8u font2=((val & 0xc) >> 1);
-			if (IS_VGA_ARCH) font2|=(val & 0x20) >> 5;
-			vga.draw.font_tables[1]=&vga.draw.font[font2*8*1024];
-		}
-		/*
-			0,1,4  Selects VGA Character Map (0..7) if bit 3 of the character
-					attribute is clear.
-			2,3,5  Selects VGA Character Map (0..7) if bit 3 of the character
-					attribute is set.
+  }
+	case 3: {	/* Character Map Select */
+
+    Bit8u old_value = seq(character_map_select);  
+    
+		seq(character_map_select) = val;
+    
+		Bit8u font1 = (val & 0x3) << 1;      
+		if (IS_VGA_ARCH)
+      font1|=(val & 0x10) >> 4;
+			
+    vga.draw.font_tables[0] = &vga.draw.font[font1 * 8 * 1024];
+    
+		Bit8u font2 = ((val & 0xc) >> 1);			
+    if (IS_VGA_ARCH)
+      font2|=(val & 0x20) >> 5;
+      
+		vga.draw.font_tables[1] = &vga.draw.font[font2 * 8 * 1024];
+    
+		/*0,1,4  Selects VGA Char.Map (0..7)
+        if bit 3 of the character attribute is clear.
+			2,3,5  Selects VGA Char.Map (0..7)
+        if bit 3 of the character attribute is set.
 			Note: Character Maps are placed as follows:
-			Map 0 at 0k, 1 at 16k, 2 at 32k, 3: 48k, 4: 8k, 5: 24k, 6: 40k, 7: 56k
-		*/
+			Map 0 at 0k, 1 at 16k, 2 at 32k, 3: 48k, 4: 8k, 5: 24k, 6: 40k, 7: 56k*/
+    
+    if (old_value != seq(character_map_select)) {
+        LOG_MSG(
+            "VGA-SEQ: REG03 FONT_MAP %02X -> %02X",
+            (unsigned)old_value,
+            (unsigned)seq(character_map_select)
+        );
+    }
+    
 		break;
+  }
 	case 4:	/* Memory Mode */
 		/* 
 			0  Set if in an alphanumeric mode, clear in graphics modes.
