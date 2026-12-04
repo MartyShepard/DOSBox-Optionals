@@ -27,17 +27,60 @@ int nCurrent_VidSize_S3Trio;
 int OverDriveOC = 0;
 
 void SVGA_S3_WriteCRTC(Bitu reg, Bitu val, Bitu /*iolen*/) {
+  
+  LOG(LOG_VGAMISC, LOG_NORMAL)(
+      "S3 CR31 BEFORE: val=%02X old=%02X chain4=%u wrap=%08X",
+      (unsigned)val,
+      (unsigned)vga.s3.reg_31,
+      (unsigned)vga.config.compatible_chain4,
+      (unsigned)vga.vmemwrap
+  );  
+  
 	switch (reg) {
-	case 0x31:	/* CR31 Memory Configuration */
-//TODO Base address
-		vga.s3.reg_31 = val;
-		vga.config.compatible_chain4 = !(val&0x08);
-		if (vga.config.compatible_chain4) vga.vmemwrap = 256*1024;
- 		else vga.vmemwrap = vga.vmemsize;
-		vga.config.display_start = (vga.config.display_start&~0x30000)|((val&0x30)<<12);
-		VGA_DetermineMode();
-		VGA_SetupHandlers();
-		break;
+    case 0x31: {     /* CR31 Memory Configuration */
+
+        const Bit8u old_reg31   = (Bit8u)vga.s3.reg_31;
+        const bool old_chain4   = vga.config.compatible_chain4;
+        const Bitu old_wrap     = vga.vmemwrap;
+        const Bitu old_display  = vga.config.display_start;
+
+        vga.s3.reg_31           = val;
+        vga.config.compatible_chain4 = !(val & 0x08);
+
+        if (vga.config.compatible_chain4)
+            vga.vmemwrap = 256 * 1024;
+        else
+            vga.vmemwrap = vga.vmemsize;
+
+        vga.config.display_start =
+            (vga.config.display_start & ~0x30000) |
+            ((val & 0x30) << 12);
+
+        VGA_DetermineMode();
+        VGA_SetupHandlers();
+
+        if (old_reg31 != (Bit8u)val ||
+            old_chain4 != vga.config.compatible_chain4 ||
+            old_wrap != vga.vmemwrap ||
+            old_display != vga.config.display_start) {
+
+            LOG_MSG(
+                "VGA-S3 CR31: %02X -> %02X "
+                "CHAIN4=%u -> %u "
+                "WRAP=%08X -> %08X "
+                "DISPLAY=%08X -> %08X",
+                (unsigned)old_reg31,
+                (unsigned)vga.s3.reg_31,
+                (unsigned)old_chain4,
+                (unsigned)vga.config.compatible_chain4,
+                (unsigned)old_wrap,
+                (unsigned)vga.vmemwrap,
+                (unsigned)old_display,
+                (unsigned)vga.config.display_start
+            );
+        }
+      break;
+    }
 		/*
 			0	Enable Base Address Offset (CPUA BASE). Enables bank operation if
 				set, disables if clear.

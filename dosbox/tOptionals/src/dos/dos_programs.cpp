@@ -433,7 +433,7 @@ public:
 				newdrive  = new cdromDrive(drive,temp_line.c_str(),sizes[0],bit8size,sizes[2],0,mediaid,error);
 				// Check Mscdex, if it worked out...
 				switch (error) {
-					case 0  :	WriteOut(MSG_Get("MSCDEX_SUCCESS"));				break;
+					case 0  :	WriteOut("\n");WriteOut(MSG_Get("MSCDEX_SUCCESS"));				break;
 					case 1  :	WriteOut(MSG_Get("MSCDEX_ERROR_MULTIPLE_CDROMS"));	break;
 					case 2  :	WriteOut(MSG_Get("MSCDEX_ERROR_NOT_SUPPORTED"));	break;
 					case 3  :	WriteOut(MSG_Get("MSCDEX_ERROR_PATH"));				break;
@@ -448,11 +448,14 @@ public:
 			} else {
 				/* Give a warning when mount c:\ or the / */
 #if defined (WIN32) || defined(OS2)
-				if( (temp_line == "c:\\") || (temp_line == "C:\\") || 
-				    (temp_line == "c:/") || (temp_line == "C:/")    )	
+				if((temp_line == "c:\\") ||
+           (temp_line == "C:\\") || 
+				   (temp_line == "c:/")  ||
+           (temp_line == "C:/"))	
 					WriteOut(MSG_Get("PROGRAM_MOUNT_WARNING_WIN"));
 #else
-				if(temp_line == "/") WriteOut(MSG_Get("PROGRAM_MOUNT_WARNING_OTHER"));
+				if(temp_line == "/")
+          WriteOut(MSG_Get("PROGRAM_MOUNT_WARNING_OTHER"));
 #endif
 				if(type == "overlay") {
 
@@ -468,9 +471,12 @@ public:
 					//Erase old drive on success
 					if (newdrive) {
 						if (o_error) { 
-							if (o_error == 1) WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_MIXED_BASE"));
-							else if (o_error == 2) WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_SAME_AS_BASE"));
-							else WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_GENERIC_ERROR"));
+							if (o_error == 1)
+                WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_MIXED_BASE"));
+							else if (o_error == 2)
+                WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_SAME_AS_BASE"));
+							else
+                WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_GENERIC_ERROR"));
 							delete newdrive;
 							return;
 						}
@@ -494,15 +500,20 @@ public:
 			WriteOut(MSG_Get("PROGRAM_MOUNT_ILL_TYPE"),type.c_str());
 			return;
 		}
-		if (!newdrive) E_Exit("DOS:Can't create drive");
+		if (!newdrive)
+      E_Exit("DOS:Can't create drive");
+    
 		Drives[drive-'A']=newdrive;
 		/* Set the correct media byte in the table */
 		mem_writeb(Real2Phys(dos.tables.mediaid)+(drive-'A')*9,newdrive->GetMediaByte());
 
-		if (type != "overlay") WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"),drive,newdrive->GetInfo());
-		else WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_STATUS"),temp_line.c_str(),drive);
+		if (type != "overlay")
+      WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"),drive,newdrive->GetInfo());    
+		else
+      WriteOut(MSG_Get("PROGRAM_MOUNT_OVERLAY_STATUS"),temp_line.c_str(),drive);    
 		/* check if volume label is given and don't allow it to updated in the future */
-		if (cmd->FindString("-label",label,true)) newdrive->dirCache.SetLabel(label.c_str(),iscdrom,false);
+		if (cmd->FindString("-label",label,true))
+      newdrive->dirCache.SetLabel(label.c_str(),iscdrom,false);
 		/* For hard drives set the label to DRIVELETTER_Drive.
 		 * For floppy drives set the label to DRIVELETTER_Floppy.
 		 * This way every drive except cdroms should get a label.*/
@@ -3216,50 +3227,6 @@ inline bool ExistsHDD (const std::string& name) {
   return (stat (name.c_str(), &buffer) == 0); 
 }
 
-void IDE_InfoConnect(std::string type, int ide_index, bool ide_slave, bool autoconnect){
-	
-	std::string sIDEIndex  ="--";
-	std::string sIDEChannel="--";
-	std::string sIDEAutoCon="--";	
-	std::string sIDEHDType ="--";	
-  std::string sDescType  ="";
-  if (type == "iso") {
-    sDescType = "CD-Rom (ISO,CUE,CHD)";
-  } else if (type == "autohdd" || type == "hdd") {
-    sDescType = "Harddrive Image";
-  } else {
-    sDescType = type;
-  }  
-			
-	switch ( ide_index ) {
-		case 0 : { sIDEIndex ="1: Primary"		; break; }
-		case 1 : { sIDEIndex ="2: Seconadry"	; break; } 
-		case 2 : { sIDEIndex ="3: Tertiary"		; break; }
-		case 3 : { sIDEIndex ="4: Quaternary"	; break; }
-		case 4 : { sIDEIndex ="5: Quinternary"; break; }
-		case 5 : { sIDEIndex ="6: Sexternary"	; break; }
-		case 6 : { sIDEIndex ="7: Septernary"	; break; }
-		case 7 : { sIDEIndex ="8: Octernary"	; break; }
-		default: sIDEIndex   ="";	
-	}
-			
-	if ( ide_slave == false ) { sIDEChannel ="Master"; }
-	if ( ide_slave == true  ) { sIDEChannel ="Slave "; }		
-			
-	if ( autoconnect == true){
-		sIDEAutoCon = "[Mode: Automatic]";
-	}
-	if ( autoconnect == false){
-		sIDEAutoCon = "[Mode: via Jumper]";
-	}			
-			
-	LOG_MSG( "IDE Plug'n'Play\n"
-			 "\tType     : %s\n"
-			 "\tCable    : %s\n"
-       "\tChannel  : %s\n"
-			 "\tConnected: %s\n",
-   sDescType.c_str(), sIDEIndex.c_str() ,sIDEChannel.c_str(), sIDEAutoCon.c_str());
-}
 /* //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////*/
 class IMGMOUNT : public Program {
 public:
@@ -3381,7 +3348,8 @@ public:
                 LOG(LOG_IMAGE, LOG_NORMAL)("[%d] IDE Commandline: %s [Index=%c][Slave=%s]", __LINE__, ideattach.c_str(), ideattach[1], ide_slave?"true":"false");
               #endif
             }
-            IDE_InfoConnect(type, ide_index, ide_slave, false);
+            if (type == "hdd" || type == "autohdd")
+              IDE_InfoConnect(type, ide_index, ide_slave, false, drive);
           }
 				}
 			}
@@ -3401,9 +3369,7 @@ public:
 			cmd->FindString("-size",str_size,true);		
 			
 			if ( (type=="hdd") && (str_size.size() == 0) )
-			{				
-				imgsizedetect = true;				
-			}
+				imgsizedetect = true;		
 			else
 			{				
 				char number[21] = { 0 };
@@ -3413,13 +3379,13 @@ public:
 				/* Parse the str_size string */
 				while ( *scan && index < 20 && count < 4 ) {
 					
-					if ( *scan == ',' ) {
-						
+					if ( *scan == ',' ) {						
 						number[index]  = 0;
 						sizes[count++] = atoi(number);
-						index 		   = 0;
-					
-					} else number[index++] = *scan;										
+						index 		     = 0;					
+					} else
+            number[index++] = *scan;
+          
 					scan++;
 				}
 
@@ -3568,19 +3534,18 @@ public:
 					}
 					LOG_MSG("\tHarddrive Image %s", temp_line.c_str());
 					LOG_MSG("\tHarddrive Size     [%d Megabytes]", (sizes[1]*sizes[2]*sizes[3]*sizes[0]/1024)/1024);					
-					LOG_MSG("\tHarddrive Geometry [%u,%u,%u,%u ]", sizes[0], sizes[1], sizes[2], sizes[3]);
+					LOG_MSG("\tHarddrive Geometry [%u,%u,%u,%u ]",  sizes[0],sizes[1],sizes[2],sizes[3]);
 					LOG_MSG("\tHarddrive %c: Mounted",drive);	
-					if( sizes[3] > 1023){
+					if( sizes[3] > 1023) {
 						LOG_MSG("\tWARNING:\n\tCylinders > 1023. INT13 will not work unless extensions are used");
 					}									
 				}
-				else
-				{										
+				else {										
 					imgsizedetect = true;
 					LOG_MSG("\tAutodetect: No VHD Image .. Using Default\n");	
 				}				
 				fseeko64(diskfile, 0L, SEEK_SET);														
-				if (fread(buf,sizeof(Bit8u),512,diskfile)<512){
+				if (fread(buf,sizeof(Bit8u),512,diskfile)<512) {
 					fclose(diskfile);
 					WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 					return;
@@ -3588,28 +3553,26 @@ public:
 				fclose(diskfile);							
 			}
 				
-			if(fstype=="fat")
-			{
-				if (imgsizedetect)
-				{
-					/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
+			if(fstype=="fat")	{
+				if (imgsizedetect) {
+					/* DOSBox-MB IMGMAKE patch. */					
 					bool yet_detected = false;
 					FILE * diskfile = fopen64(temp_line.c_str(), "rb+");
-					/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
+					/* DOSBox-MB IMGMAKE patch. */					
 
 					if (!diskfile) {
 						WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_IMAGE"));
 						return;
 					}
 
-					/* DOSBox-MB IMGMAKE patch. ========================================================================= */										
+					/* DOSBox-MB IMGMAKE patch. */										
 					fseeko64(diskfile, 0L, SEEK_END);
 					Bit32u fcsize = (Bit32u)(ftello64(diskfile) / 512L);
-					/* DOSBox-MB IMGMAKE patch. ========================================================================= */										
+					/* DOSBox-MB IMGMAKE patch. */										
 
 					Bit8u buf[512];
 
-					/* DOSBox-MB IMGMAKE patch. ========================================================================= */					
+					/* DOSBox-MB IMGMAKE patch. */					
 					// check for vhd signature
 					fseeko64(diskfile, -512, SEEK_CUR);
 					if (fread(buf,sizeof(Bit8u),512,diskfile)<512) {
@@ -3643,7 +3606,7 @@ public:
 					}
 
 					fseeko64(diskfile, 0L, SEEK_SET);
-					/* DOSBox-MB IMGMAKE patch. ========================================================================= */															
+					/* DOSBox-MB IMGMAKE patch. */															
 					
 					if (fread(buf,sizeof(Bit8u),512,diskfile)<512) {
 						fclose(diskfile);
@@ -3660,10 +3623,8 @@ public:
 						return;
 					}
 					// check MBR signature for unknown images
-					if (!yet_detected && ((buf[510]!=0x55) || (buf[511]!=0xaa)))
-					{
-					/* DOSBox-MB IMGMAKE patch. ========================================================================= */	
-
+					if (!yet_detected && ((buf[510]!=0x55) || (buf[511]!=0xaa))) {
+					/* DOSBox-MB IMGMAKE patch. ========================================================================= */
 						WriteOut(MSG_Get("PROGRAM_IMGMOUNT_INVALID_GEOMETRY"));
 						return;
 					}
@@ -3672,8 +3633,8 @@ public:
 					// check MBR partition entry 1
 					Bitu starthead = buf[0x1bf];
 					Bitu startsect = buf[0x1c0]&0x3f-1;
-					Bitu startcyl = buf[0x1c1]|((buf[0x1c0]&0xc0)<<2);
-					Bitu endcyl = buf[0x1c5]|((buf[0x1c4]&0xc0)<<2);
+					Bitu startcyl  = buf[0x1c1]|((buf[0x1c0]&0xc0)<<2);
+					Bitu endcyl    = buf[0x1c5]|((buf[0x1c4]&0xc0)<<2);
 
 					Bitu heads = buf[0x1c3]+1;
 					Bitu sectors = buf[0x1c4]&0x3f;
@@ -3809,7 +3770,12 @@ public:
 					}					
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI4"));					
 				}else{
-					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"), drive, sGetFileName(lfw).c_str());					
+          
+          if (ideattach == "none")       
+            WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"), drive, sGetFileName(lfw).c_str());
+          else
+            WriteOut(MSG_Get("PROGRAM_IDE_MOUNT_1"), drive, sGetFileName(lfw).c_str());
+          
 				}				
 				// Multiple Imagemount ======================================================== END
 				if (paths.size() == 1)
@@ -3933,12 +3899,12 @@ public:
 				/* If instructed, attach to IDE controller as ATAPI CD-ROM device */
 				if (ide_index >= 0){
 					IDE_CDROM_Attach(ide_index,ide_slave,drive - 'A');
-					IDE_InfoConnect(fstype, ide_index, ide_slave, false);	        
+					IDE_InfoConnect(fstype, ide_index, ide_slave, false, drive);          
+          WriteOut(MSG_Get("PROGRAM_IDE_MOUNT_2"), drive);
 					//LOG_MSG("IDE Atapi: CDROM %c: Mounted\n[%s]",drive, tmp.c_str());				
-				}
-			
-				// Print status message (success)
-				WriteOut("\n");
+				} else        
+          WriteOut("\n\n");// Print status message (success)
+        
 				WriteOut(MSG_Get("MSCDEX_SUCCESS"));
 				if (ddn > 0) {
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI5"), drive);
@@ -3949,12 +3915,16 @@ public:
 					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_MULTI4"));
 				}
 				else {
-					WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"), drive, sGetFileName(tmp).c_str());
+          
+          if (ideattach == "none")  
+            WriteOut(MSG_Get("PROGRAM_MOUNT_STATUS_2"), drive, sGetFileName(tmp).c_str());
+          else
+            WriteOut(MSG_Get("PROGRAM_IDE_MOUNT_3"),sGetFileName(tmp).c_str());          
 				}
         
         if (CDRomIsElTorito)
           WriteOut(MSG_Get("EL_TORITO_IMGMOUNT_FOUND"),drive);
-          
+
 			} else if (fstype=="none") {
 			} else {
 				/* DOSBox-MB IMGMAKE patch */					
@@ -3997,8 +3967,8 @@ public:
 				If instructed, attach to IDE controller as ATA hard disk
 			*/
 			if (ide_index >= 0) {
-				IDE_Hard_Disk_Attach(ide_index,ide_slave,drive-'0');	     
-				IDE_InfoConnect(fstype, ide_index, ide_slave, false);			
+				IDE_Hard_Disk_Attach(ide_index,ide_slave,drive-'0');	       
+				IDE_InfoConnect(fstype, ide_index, ide_slave, false, drive);			
 			}
 			
 		} else {
@@ -4010,6 +3980,55 @@ public:
 		return;
 	}
 };
+
+void Program::IDE_InfoConnect(std::string type, int ide_index, bool ide_slave, bool autoconnect, char drive){
+	
+	std::string sIDEIndex  ="--";
+	std::string sIDEChannel="--";
+	std::string sIDEAutoCon="--";	
+	std::string sIDEHDType ="--";	
+  std::string lDescType  ="";
+  std::string sDescType  ="";  
+  if (type == "iso") {
+    lDescType = "CD-Rom (ISO,CUE,CHD)";
+    sDescType = "CD";
+  } else if (type == "autohdd" || type == "hdd") {
+    lDescType = "Harddrive Image";
+    sDescType = "HDD";
+  } else
+    lDescType = sDescType = type; 
+			
+	switch ( ide_index ) {
+		case 0 : { sIDEIndex ="Primary"		 ; break; }
+		case 1 : { sIDEIndex ="Secondary"	 ; break; } 
+		case 2 : { sIDEIndex ="Tertiary"	 ; break; }
+		case 3 : { sIDEIndex ="Quaternary" ; break; }
+		case 4 : { sIDEIndex ="Quinternary"; break; }
+		case 5 : { sIDEIndex ="Sexternary" ; break; }
+		case 6 : { sIDEIndex ="Septernary" ; break; }
+		case 7 : { sIDEIndex ="Octernary"	 ; break; }
+		default: sIDEIndex   ="";	
+	}
+			
+	if ( ide_slave == false ) { sIDEChannel ="Master"; }
+	if ( ide_slave == true  ) { sIDEChannel ="Slave"; }		
+			
+	if ( autoconnect == true){
+		sIDEAutoCon = "[Mode: Automatic]";
+	}
+	if ( autoconnect == false){
+		sIDEAutoCon = "[Mode: via Jumper]";
+	}			
+			
+	LOG_MSG( "IDE Plug'n'Play\n"
+			 "\tType     : %-3s\n"
+			 "\tCable (%d): %-11s\n"
+       "\tChannel  : %-6s\n"
+			 "\tConnected: %17s\n",
+   lDescType.c_str(), ide_index, sIDEIndex.c_str() ,sIDEChannel.c_str(), sIDEAutoCon.c_str());
+   
+   WriteOut(" Detecting %-3s %-11s %-6s... ",sDescType.c_str(), sIDEIndex.c_str(), sIDEChannel.c_str());
+}
 
 void IMGMOUNT_ProgramStart(Program * * make) {
 	*make=new IMGMOUNT;
@@ -4105,7 +4124,8 @@ void DOS_SetupPrograms(void) {
 	MSG_Add("PROGRAM_MOUNT_STATUS_MULTI1","\033[37;1m================= Multiples Mount on Drive %c: =================\033[0m\n"
 	                                      "\033[37;1m                  Press\033[32;1m CTRL + F9\033[37;1m to Cycle through Disk's\033[0m\n");
 										  
-	MSG_Add("PROGRAM_MOUNT_STATUS_MULTI2","\033[34;1m Mount Drive: %c:\033[0m\n");	
+	MSG_Add("PROGRAM_MOUNT_STATUS_MULTI2","\033[34;1m Mount Drive: %c:\033[0m\n");
+	//MSG_Add("PROGRAM_MOUNT_STATUS_MULTI2","\033[34;1m %c:\033[0m\n");	  
 	MSG_Add("PROGRAM_MOUNT_STATUS_MULTI3","\033[37;1m %s\033[0m\n");	
 	MSG_Add("PROGRAM_MOUNT_STATUS_MULTI4","\033[37;1m================================================================\033[0m\n");	
 	
@@ -4114,7 +4134,9 @@ void DOS_SetupPrograms(void) {
 					
 				// Multiple Imagemount ======================================================== BEGIN	
 	MSG_Add("PROGRAM_MOUNT_STATUS_2"  ,"\033[34;1m Mount Drive %c:\033[37;1m %s\033[0m\n");
-	
+	MSG_Add("PROGRAM_IDE_MOUNT_1"     ,"\033[34;1m%c:\033[37;1m %s\033[0m\n");
+	MSG_Add("PROGRAM_IDE_MOUNT_2"     ,"\033[34;1m%c:\033[0m");
+  MSG_Add("PROGRAM_IDE_MOUNT_3"     ,"\033[37;1m Image: \033[33;1m%s\033[0m\n");
 	
 				// Multiple Imagemount ======================================================== END	
 	MSG_Add("PROGRAM_MOUNT_STATUS_3"  ,"Mount: %s in Drive %c\n");	
@@ -4158,7 +4180,7 @@ void DOS_SetupPrograms(void) {
 	MSG_Add("PROGRAM_LOADFIX_DEALLOCALL"," Used memory freed.\n");
 	MSG_Add("PROGRAM_LOADFIX_ERROR"     ," Memory allocation error.\n");
 
-	MSG_Add("MSCDEX_SUCCESS"              ," \nMSCDEX installed...\n");
+	MSG_Add("MSCDEX_SUCCESS"              ," MSCDEX installed...\n");
 	MSG_Add("MSCDEX_ERROR_MULTIPLE_CDROMS"," MSCDEX: Failure: Drive-letters of multiple CD-ROM drives have to be continuous.\n");
 	MSG_Add("MSCDEX_ERROR_NOT_SUPPORTED"  ," MSCDEX: Failure: Not yet supported.\n");
 	MSG_Add("MSCDEX_ERROR_PATH"           ," MSCDEX: Specified location is not a CD-ROM drive.\n");

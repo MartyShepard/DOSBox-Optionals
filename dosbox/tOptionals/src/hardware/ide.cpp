@@ -2665,9 +2665,12 @@ void IDE_CDROM_Attach(signed char index,bool slave,unsigned char drive_index) {
 	IDEController *c;
 	IDEATAPICDROMDevice *dev;
 
-	if (index < 0 || index >= MAX_IDE_CONTROLLERS) return;
-	c = idecontroller[index];
-	if (c == NULL) return;
+	if (index < 0 || index >= MAX_IDE_CONTROLLERS)
+    return;
+	
+  c = idecontroller[index];
+	if (c == NULL)
+    return;
 
 	if (c->device[slave?1:0] != NULL) {
 		LOG_MSG(" IDE: Controller %u %s already taken\n",index,slave?"slave":"master");

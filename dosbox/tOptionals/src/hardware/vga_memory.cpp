@@ -1020,8 +1020,22 @@ void VGA_ChangedBank(void) {
 }
 
 void VGA_SetupHandlers(void) {
-	vga.svga.bank_read_full = vga.svga.bank_read*vga.svga.bank_size;
-	vga.svga.bank_write_full = vga.svga.bank_write*vga.svga.bank_size;
+  
+    // VGA trace: previous configuration
+    static bool trace_valid = false;
+
+    static Bitu trace_mode;
+    static Bitu trace_gfx;
+    static Bitu trace_mem;
+    static Bitu trace_chain4;
+    static Bitu trace_chained;
+    static Bitu trace_base;
+    static Bitu trace_mask;
+    static Bitu trace_wrap;
+    static Bitu trace_reg31;
+    
+	vga.svga.bank_read_full   = vga.svga.bank_read*vga.svga.bank_size;
+	vga.svga.bank_write_full  = vga.svga.bank_write*vga.svga.bank_size;
 
 	PageHandler *newHandler;
 	switch (machine) {
@@ -1172,7 +1186,62 @@ void VGA_SetupHandlers(void) {
 	}
 	if(svgaCard == SVGA_S3Trio && (vga.s3.ext_mem_ctrl & 0x10))
 		MEM_SetPageHandler(VGA_PAGE_A0, 16, &vgaph.mmio);
+
 range_done:
+  if (machine == MCH_VGA && svgaCard == SVGA_S3Trio) {
+
+        if (!trace_valid ||
+            trace_mode   != (Bitu)vga.mode ||
+            trace_gfx    != (Bitu)vga.gfx.miscellaneous ||
+            trace_mem    != (Bitu)vga.seq.memory_mode ||
+            trace_chain4 != (Bitu)vga.config.compatible_chain4 ||
+            trace_chained != (Bitu)vga.config.chained ||
+            trace_base   != (Bitu)vgapages.base ||
+            trace_mask   != (Bitu)vgapages.mask ||
+            trace_wrap   != (Bitu)vga.vmemwrap ||
+            trace_reg31  != (Bitu)vga.s3.reg_31) {
+
+            const char *text_path = "not-text";
+
+            if (vga.mode == M_TEXT) {
+                text_path =
+                    (vga.gfx.miscellaneous & 0x02)
+                    ? "MAP"
+                    : "TEXT";
+            }
+
+            LOG_MSG(
+                "VGA-MAP: MODE=%u "
+                "GFX6=%02X SEQ4=%02X "
+                "CHAIN4=%u CHAINED=%u "
+                "BASE_PAGE=%02X MASK=%05X "
+                "WRAP=%08X CR31=%02X PATH=%s",
+
+                (unsigned)vga.mode,
+                (unsigned)vga.gfx.miscellaneous,
+                (unsigned)vga.seq.memory_mode,
+                (unsigned)vga.config.compatible_chain4,
+                (unsigned)vga.config.chained,
+                (unsigned)vgapages.base,
+                (unsigned)vgapages.mask,
+                (unsigned)vga.vmemwrap,
+                (unsigned)vga.s3.reg_31,
+                text_path
+            );
+
+            trace_valid = true;
+
+            trace_mode    = (Bitu)vga.mode;
+            trace_gfx     = (Bitu)vga.gfx.miscellaneous;
+            trace_mem     = (Bitu)vga.seq.memory_mode;
+            trace_chain4  = (Bitu)vga.config.compatible_chain4;
+            trace_chained = (Bitu)vga.config.chained;
+            trace_base    = (Bitu)vgapages.base;
+            trace_mask    = (Bitu)vgapages.mask;
+            trace_wrap    = (Bitu)vga.vmemwrap;
+            trace_reg31   = (Bitu)vga.s3.reg_31;
+        }
+    }
 	PAGING_ClearTLB();
 }
 

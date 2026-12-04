@@ -198,14 +198,6 @@ static INLINE bool PagingWriteProtectEnabled(void){
 }
 
 void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
-  /*
-	if (dosbox_allow_nonrecursive_page_fault && 
-		cpudecoder == &CPU_Core_Normal_Run) {
-
-		throw GuestPageFaultException(lin_addr, page_addr, faultcode);
-	}
-  */	
-  /* Save the state of the cpu cores */
 	LazyFlags old_lflags;
   
 	memcpy(&old_lflags, &lflags, sizeof(LazyFlags));
@@ -221,6 +213,23 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	entry->eip      = reg_eip;
 	entry->page_addr= page_addr;
 	entry->mpl      = cpu.mpl;
+  
+  LOG_MSG(
+      "PFTRACE: LIN=%08X ENTRY_ADDR=%08X ENTRY=%08X "
+      "ERROR=%02X CS:EIP=%04X:%08X "
+      "CR0=%08X CR3=%08X CPL=%u MPL=%u",
+      (Bitu)lin_addr,
+      (Bitu)page_addr,
+      (Bitu)phys_readd(page_addr),
+      (Bitu)faultcode,
+      (Bitu)SegValue(cs),
+      (Bitu)reg_eip,
+      (Bitu)cpu.cr0,
+      (Bitu)paging.cr3,
+      (Bitu)cpu.cpl,
+      (Bitu)cpu.mpl
+  );
+  
 	cpu.mpl         = 3;
 
 	CPU_Exception(EXCEPTION_PF,faultcode);
