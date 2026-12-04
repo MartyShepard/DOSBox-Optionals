@@ -347,6 +347,48 @@ private:
             for (b = 0; b < 8; b++)
                 op[b] = mem_readb(code_addr + b);
   
+                // Kernel-Aufrufkontext untersuchen
+                static Bitu frame_log_count = 0;
+
+                if (cpu.cpl == 0 &&
+                    (reg_eip == 0xC0245325 ||
+                     reg_eip == 0xC02454EF) &&
+                    frame_log_count < 8) {
+
+                    PhysPt ss_base = SegPhys(ss);
+                    PhysPt frame_addr = ss_base + reg_ebp;
+
+                    Bitu saved_ebp = 0;
+                    Bitu return_addr = 0;
+
+                    // Nur einen plausiblen EBP-Stackframe untersuchen.
+                    if (reg_ebp >= reg_esp &&
+                        (reg_ebp - reg_esp) < 0x10000) {
+
+                        saved_ebp = mem_readd(frame_addr);
+                        return_addr = mem_readd(frame_addr + 4);
+                    }
+
+                    LOG_MSG(
+                        "PTE-WATCH-FRAME: "
+                        "CS:EIP=%04X:%08X "
+                        "SS=%04X SSBASE=%08X "
+                        "ESP=%08X EBP=%08X "
+                        "SAVED_EBP=%08X RETURN=%08X",
+
+                        (Bitu)SegValue(cs),
+                        (Bitu)reg_eip,
+                        (Bitu)SegValue(ss),
+                        (Bitu)ss_base,
+                        (Bitu)reg_esp,
+                        (Bitu)reg_ebp,
+                        (Bitu)saved_ebp,
+                        (Bitu)return_addr
+                    );
+
+                    frame_log_count++;
+                }
+
                 LOG_MSG(
                     "PTE-WATCH: PTE=%08X "
                     "%08X -> %08X "
