@@ -1062,17 +1062,17 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
       PhysPt stack_addr = SegPhys(ss) + reg_esp;
 
       // -------------------------------------------------------------
-      // Tatsächliche x86-Effektivadressen berechnen
+      // Tatsächliche x86-Effektivadressen
       // -------------------------------------------------------------
 
       Bitu ea_offset = 0;
 
       if (reg_eip == 0xC024538D) {
-          // BTS [ECX + EAX*2], 0
-          ea_offset = reg_ecx + (reg_eax << 1);
+          // BTS DWORD PTR [ECX+EAX*4], 0
+          ea_offset = reg_ecx + (reg_eax << 2);
       }
       else if (reg_eip == 0xC0245325) {
-          // AND [EDI + ESI*4], EDX
+          // AND DWORD PTR [EDI+ESI*4], EDX
           ea_offset = reg_edi + (reg_esi << 2);
       }
 
