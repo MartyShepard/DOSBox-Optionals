@@ -406,73 +406,71 @@ private:
                     }
 
                     // -------------------------------------------------------------
-                    // Windows Kernel-Funktion identifizieren
+                    // Windows Kernel-Codebereich einmalig auslesen
                     // -------------------------------------------------------------
 
-                    static bool kernel_func_dumped = false;
+                    static bool kernel_region_dumped = false;
 
-                    if (!kernel_func_dumped && caller_ret == 0xC0008174) {
+                    if (!kernel_region_dumped &&
+                        cpu.cpl == 0 &&
+                        (reg_eip == 0xC0245325 ||
+                         reg_eip == 0xC02454EF)) {
 
-                        PhysPt call_site =
-                            SegPhys(cs) + caller_ret - 5;
+                        Bitu dump_start = 0xC0007FA0;
+                        Bitu dump_size  = 0x180;
 
-                        // Prüfen, ob vor der Rücksprungadresse ein CALL steht.
-                        if (mem_readb(call_site) == 0xE8) {
+                        // Bekannte Funktionssignatur bei C0007FC0 prüfen
+                        Bit8u sig0 = mem_readb(SegPhys(cs) + 0xC0007FC0);
+                        Bit8u sig1 = mem_readb(SegPhys(cs) + 0xC0007FC1);
+                        Bit8u sig2 = mem_readb(SegPhys(cs) + 0xC0007FC2);
 
-                            Bitu relative_offset = mem_readd(call_site + 1);
+                        LOG_MSG(
+                            "PTE-WATCH-KERNEL-REGION: "
+                            "BASE=%08X SIZE=%08X "
+                            "SIGNATURE=%02X %02X %02X",
+                            dump_start,
+                            dump_size,
+                            (unsigned)sig0,
+                            (unsigned)sig1,
+                            (unsigned)sig2
+                        );
 
-                            // Relativer CALL-Zielwert
-                            Bitu call_target = caller_ret + relative_offset;
+                        Bitu dump_off;
+                        Bitu dump_byte;
+
+                        for (dump_off = 0;
+                             dump_off < dump_size;
+                             dump_off += 8) {
+
+                            Bit8u code[8];
+
+                            for (dump_byte = 0; dump_byte < 8; dump_byte++) {
+                                code[dump_byte] = mem_readb(
+                                    SegPhys(cs) + dump_start +
+                                    dump_off + dump_byte
+                                );
+                            }
 
                             LOG_MSG(
-                                "PTE-WATCH-FUNCTION: "
-                                "CALL_SITE=%08X "
-                                "CALL_TARGET=%08X",
-                                (Bitu)(caller_ret - 5),
-                                (Bitu)call_target
+                                "PTE-WATCH-KERNEL-CODE: "
+                                "%08X "
+                                "%02X %02X %02X %02X "
+                                "%02X %02X %02X %02X",
+
+                                (Bitu)(dump_start + dump_off),
+
+                                (unsigned)code[0],
+                                (unsigned)code[1],
+                                (unsigned)code[2],
+                                (unsigned)code[3],
+                                (unsigned)code[4],
+                                (unsigned)code[5],
+                                (unsigned)code[6],
+                                (unsigned)code[7]
                             );
-
-                            if (call_target == 0xC0007FC0) {
-
-                                Bitu b;
-                                Bitu k;
-
-                                // Größeren Windows-Kernel-Codebereich erfassen
-                                Bitu dump_start = 0xC0007FA0;
-                                Bitu dump_size  = 0x180;
-
-                                for (b = 0; b < dump_size; b += 8) {
-
-                                    Bit8u code[8];
-
-                                    for (k = 0; k < 8; k++) {
-                                        code[k] = mem_readb(
-                                            SegPhys(cs) + dump_start + b + k
-                                        );
-                                    }
-
-                                    LOG_MSG(
-                                        "PTE-WATCH-FUNCTION-CODE: "
-                                        "%08X "
-                                        "%02X %02X %02X %02X "
-                                        "%02X %02X %02X %02X",
-
-                                        (Bitu)(dump_start + b),
-
-                                        (unsigned)code[0],
-                                        (unsigned)code[1],
-                                        (unsigned)code[2],
-                                        (unsigned)code[3],
-                                        (unsigned)code[4],
-                                        (unsigned)code[5],
-                                        (unsigned)code[6],
-                                        (unsigned)code[7]
-                                    );
-                                }
-
-                                kernel_func_dumped = true;
-                            }
                         }
+
+                        kernel_region_dumped = true;
                     }
                     
                     PhysPt frame_addr = ss_base + reg_ebp;
