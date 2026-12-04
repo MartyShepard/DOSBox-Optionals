@@ -193,7 +193,7 @@ bool first=false;
 // PTE WRITE WATCHPOINT
 // =============================================================
 
-#define PTE_WATCH_MAX_TARGETS 3
+#define PTE_WATCH_MAX_TARGETS 32
 #define PTE_WATCH_MAX_LOGS    48
 
 class PTEWatchPageHandler : public PageHandler {
@@ -858,19 +858,24 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	entry->page_addr= page_addr;
 	entry->mpl      = cpu.mpl;
   
-  // PTE-Watchpoint für die drei untersuchten
-  // virtuellen Speicherbereiche.
-  //
-  // LIN 00000FA1 = virtuelle Seite 0
-  // LIN 0000126C = virtuelle Seite 1
-  // LIN 0001046E = virtuelle Seite 16
+  // PTE-Watchpoint für die neue Windows-Speicherregion
 
-  Bitu watch_lin_page = lin_addr >> 12;
+  const bool trace_protection =
+      ((faultcode & 0x07) == 0x07);
 
-  if (((faultcode & 0x07) == 0x07) &&
-      (watch_lin_page == 0x00 ||
-       watch_lin_page == 0x01 ||
-       watch_lin_page == 0x10)) {
+  const bool trace_region =
+      (lin_addr >= 0xE1FD0000 &&
+       lin_addr <  0xE2000000);
+
+  Bitu current_pte = phys_readd(page_addr);
+
+  // Vorhanden + beschreibbar + Supervisor-Seite
+  const bool supervisor_pte =
+      ((current_pte & 0x07) == 0x03);
+
+  if (trace_protection &&
+      trace_region &&
+      supervisor_pte) {
 
       PTEWatch_Arm(page_addr);
   }
