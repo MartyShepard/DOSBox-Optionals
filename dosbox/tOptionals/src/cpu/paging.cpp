@@ -644,7 +644,7 @@ private:
                         );
 
                         // Erste 64 Bytes der Callback-Funktion lesen.
-                        for (offset = 0; offset < 0x40; offset += 8) {
+                        for (offset = 0; offset < 0x100; offset += 8) {
 
                             Bit8u code[8];
 
