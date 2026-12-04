@@ -403,7 +403,83 @@ private:
                             caller_code[10],
                             caller_code[11]
                         );
-                    }                    
+                    }
+
+                    // -------------------------------------------------------------
+                    // Windows Kernel-Funktion identifizieren
+                    // -------------------------------------------------------------
+
+                    static bool kernel_func_dumped = false;
+
+                    if (!kernel_func_dumped && caller_ret == 0xC0008174) {
+
+                        PhysPt call_site =
+                            SegPhys(cs) + caller_ret - 5;
+
+                        // Prüfen, ob vor der Rücksprungadresse ein CALL steht.
+                        if (mem_readb(call_site) == 0xE8) {
+
+                            Bitu relative_offset = mem_readd(call_site + 1);
+
+                            // Relativer CALL-Zielwert
+                            Bitu call_target = caller_ret + relative_offset;
+
+                            LOG_MSG(
+                                "PTE-WATCH-FUNCTION: "
+                                "CALL_SITE=%08X "
+                                "CALL_TARGET=%08X",
+                                (Bitu)(caller_ret - 5),
+                                (Bitu)call_target
+                            );
+
+                            if (call_target == 0xC0007FC0) {
+
+                                Bitu b;
+                                Bitu k;
+
+                                // Die ersten 0xB4 Bytes der Kernelroutine lesen.
+                                // Das entspricht dem Bereich bis zur bekannten
+                                // Rücksprungadresse C0008174.
+
+                                for (b = 0; b < 0xB4; b += 8) {
+
+                                    Bit8u code[8];
+
+                                    for (k = 0; k < 8; k++) {
+
+                                        if ((b + k) < 0xB4) {
+                                            code[k] = mem_readb(
+                                                SegPhys(cs) + call_target + b + k
+                                            );
+                                        } else {
+                                            code[k] = 0;
+                                        }
+                                    }
+
+                                    LOG_MSG(
+                                        "PTE-WATCH-FUNCTION-CODE: "
+                                        "%08X "
+                                        "%02X %02X %02X %02X "
+                                        "%02X %02X %02X %02X",
+
+                                        (Bitu)(call_target + b),
+
+                                        (unsigned)code[0],
+                                        (unsigned)code[1],
+                                        (unsigned)code[2],
+                                        (unsigned)code[3],
+                                        (unsigned)code[4],
+                                        (unsigned)code[5],
+                                        (unsigned)code[6],
+                                        (unsigned)code[7]
+                                    );
+                                }
+
+                                kernel_func_dumped = true;
+                            }
+                        }
+                    }
+                    
                     PhysPt frame_addr = ss_base + reg_ebp;
 
                     Bitu saved_ebp = 0;
