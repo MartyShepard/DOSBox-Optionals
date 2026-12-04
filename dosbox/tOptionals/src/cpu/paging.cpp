@@ -583,7 +583,94 @@ private:
                         rec10,
                         rec14
                     );
+                    // -------------------------------------------------------------
+                    // Windows Callback-Funktionen einmalig auslesen
+                    // -------------------------------------------------------------
 
+                    static Bitu callback_dumped[8];
+                    static Bitu callback_dumped_count = 0;
+
+                    Bitu callback_targets[2];
+
+                    callback_targets[0] = rec08;
+                    callback_targets[1] = rec0C;
+
+                    Bitu cb_index;
+                    Bitu offset;
+                    Bitu k;
+                    Bitu j;
+
+                    for (cb_index = 0; cb_index < 2; cb_index++) {
+
+                        Bitu callback = callback_targets[cb_index];
+                        bool already_dumped = false;
+
+                        if (callback == 0 ||
+                            callback < 0xC0000000 ||
+                            callback >= 0xC2000000) {
+
+                            LOG_MSG(
+                                "PTE-WATCH-CALLBACK: "
+                                "SLOT=%u TARGET=%08X SKIPPED",
+                                (unsigned)cb_index,
+                                callback
+                            );
+
+                            continue;
+                        }
+
+                        // Bereits erfasste Callback-Funktion überspringen.
+                        for (j = 0; j < callback_dumped_count; j++) {
+
+                            if (callback_dumped[j] == callback) {
+                                already_dumped = true;
+                                break;
+                            }
+                        }
+
+                        if (already_dumped)
+                            continue;
+
+                        if (callback_dumped_count >= 8)
+                            continue;
+
+                        callback_dumped[callback_dumped_count++] = callback;
+
+                        LOG_MSG(
+                            "PTE-WATCH-CALLBACK: "
+                            "SLOT=%u TARGET=%08X",
+                            (unsigned)cb_index,
+                            callback
+                        );
+
+                        // Erste 64 Bytes der Callback-Funktion lesen.
+                        for (offset = 0; offset < 0x40; offset += 8) {
+
+                            Bit8u code[8];
+
+                            for (k = 0; k < 8; k++) {
+                                code[k] = mem_readb(callback + offset + k);
+                            }
+
+                            LOG_MSG(
+                                "PTE-WATCH-CALLBACK-CODE: "
+                                "%08X "
+                                "%02X %02X %02X %02X "
+                                "%02X %02X %02X %02X",
+
+                                (Bitu)(callback + offset),
+
+                                (unsigned)code[0],
+                                (unsigned)code[1],
+                                (unsigned)code[2],
+                                (unsigned)code[3],
+                                (unsigned)code[4],
+                                (unsigned)code[5],
+                                (unsigned)code[6],
+                                (unsigned)code[7]
+                            );
+                        }
+                    }
                     pte_struct_dump_count++;
                 }
 
