@@ -112,11 +112,6 @@ void write_p3c5(Bitu /*port*/,Bitu val,Bitu iolen) {
 	case 2:	{	/* Map Mask */
   
     Bit8u old_value = seq(map_mask);
-        LOG_MSG(
-            "VGA-SEQ: BEFORE REG02 MAP_MASK %02X -> %02X",
-            (unsigned)old_value,
-            (unsigned)seq(map_mask)
-        );  
   
 		seq(map_mask)               = val & 15;
 		vga.config.full_map_mask    = FillTable[val & 15];

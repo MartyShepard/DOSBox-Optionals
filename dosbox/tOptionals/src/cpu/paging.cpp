@@ -214,13 +214,15 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	entry->page_addr= page_addr;
 	entry->mpl      = cpu.mpl;
   
+  Bitu entry_before = phys_readd(page_addr);
+  
   LOG_MSG(
-      "PFTRACE: LIN=%08X ENTRY_ADDR=%08X ENTRY=%08X "
+      "PFTRACE-BEFORE: LIN=%08X ENTRY_ADDR=%08X ENTRY=%08X "
       "ERROR=%02X CS:EIP=%04X:%08X "
       "CR0=%08X CR3=%08X CPL=%u MPL=%u",
       (Bitu)lin_addr,
       (Bitu)page_addr,
-      (Bitu)phys_readd(page_addr),
+      (Bitu)entry_before,
       (Bitu)faultcode,
       (Bitu)SegValue(cs),
       (Bitu)reg_eip,
@@ -235,6 +237,31 @@ void PAGING_PageFault(PhysPt lin_addr,Bitu page_addr,Bitu faultcode) {
 	CPU_Exception(EXCEPTION_PF,faultcode);
 
 	DOSBOX_RunMachine();
+  // VGA Page Fault: Zustand nach der Gastbehandlung kontrollieren
+  if (lin_addr >= 0xB8000 && lin_addr < 0xC0000) {
+
+      Bitu entry_after = phys_readd(page_addr);
+
+      LOG_MSG(
+          "PFTRACE-RETURN: LIN=%08X "
+          "ENTRY_ADDR=%08X ENTRY=%08X -> %08X "
+          "P=%u RW=%u US=%u "
+          "ERROR=%02X CS:EIP=%04X:%08X",
+
+          (Bitu)lin_addr,
+          (Bitu)page_addr,
+          (Bitu)entry_before,
+          (Bitu)entry_after,
+
+          (unsigned)((entry_after & 0x01) != 0),
+          (unsigned)((entry_after & 0x02) != 0),
+          (unsigned)((entry_after & 0x04) != 0),
+
+          (Bitu)faultcode,
+          (Bitu)entry->cs,
+          (Bitu)entry->eip
+      );
+  }  
 	pf_queue.used--;
   
 	memcpy(&lflags, &old_lflags, sizeof(LazyFlags));
