@@ -1505,7 +1505,30 @@ public:
 		// Mapping-Entscheidung
 		Bit8u map_index = access | (isUser ? 4 : 0) | (wp ? 8 : 0);
 
-		switch (xlat_mapping[map_index & 0x0F]) {
+    // --- Gezielte Diagnose für MS-DOS-Fenster (B8000) ---
+    if (lin_addr >= 0xB8000 && lin_addr < 0xC0000) {
+        LOG_MSG(
+            "B8000-INIT: LIN=%08X writing=%u "
+            "isUser=%u wp=%u access=%u map=%u "
+            "phys=%08X result=%s "
+            "CS:EIP=%04X:%08X CPL=%u MPL=%u",
+            (Bitu)lin_addr,
+            (unsigned)writing,
+            (unsigned)isUser,
+            (unsigned)wp,
+            (unsigned)access,
+            (unsigned)xlat_mapping[map_index & 0x0F],
+            (Bitu)(phys_page << 12),
+            (xlat_mapping[map_index & 0x0F] == ACMAP_EE) ? "DENIED" :
+            (xlat_mapping[map_index & 0x0F] == ACMAP_RE) ? "RO" : "RW",
+            (Bitu)SegValue(cs),
+            (Bitu)reg_eip,
+            (unsigned)cpu.cpl,
+            (unsigned)cpu.mpl
+        );
+    }
+    
+		switch (xlat_mapping[map_index & 0x0F]) {   
 		case ACMAP_RW:
 			PAGING_LinkPage(lin_page, phys_page);
 			break;
@@ -1586,24 +1609,48 @@ public:
 	void writeb(PhysPt addr, Bitu val) {
 		Bitu needs_reset = 0;
 		if (InitPage(addr, true, needs_reset)) {
-			host_writeb(get_tlb_read(addr) + addr, (Bit8u)(val & 0xff));
-			InitPageUpdateLink(needs_reset, addr);
+      
+      HostPt host = get_tlb_read(addr) + addr;
+      host_writeb(host, (Bit8u)(val & 0xff));
+      InitPageUpdateLink(needs_reset, addr);
+        
+      if (addr >= 0xB8000 && addr < 0xC0000) {
+          LOG_MSG("B8000-WRITE: addr=%08X val=%02X host=%p phys_page=%08X",
+                  (Bitu)addr, (Bit8u)(val & 0xff),
+                  (void*)host, (Bitu)(get_tlb_read(addr) ? 0 : 0)); // phys später genauer
+      }
 		}
 	}
 
 	void writew(PhysPt addr, Bitu val) {
 		Bitu needs_reset = 0;
-		if (InitPage(addr, true, needs_reset)) {
-			host_writew(get_tlb_read(addr) + addr, (Bit16u)(val & 0xffff));
-			InitPageUpdateLink(needs_reset, addr);
+		if (InitPage(addr, true, needs_reset)) {  
+
+      HostPt host = get_tlb_read(addr) + addr;
+      host_writew(host, (Bit16u)(val & 0xffff));
+      InitPageUpdateLink(needs_reset, addr);
+      
+      if (addr >= 0xB8000 && addr < 0xC0000) {
+          LOG_MSG("B8000-WRITE: addr=%08X val=%02X host=%p phys_page=%08X",
+                  (Bitu)addr, (Bit16u)(val & 0xffff),
+                  (void*)host, (Bitu)(get_tlb_read(addr) ? 0 : 0)); // phys später genauer
+      }
 		}
 	}
 
 	void writed(PhysPt addr, Bitu val) {
 		Bitu needs_reset = 0;
 		if (InitPage(addr, true, needs_reset)) {
-			host_writed(get_tlb_read(addr) + addr, (Bit32u)val);
-			InitPageUpdateLink(needs_reset, addr);
+      
+      HostPt host = get_tlb_read(addr) + addr;
+      host_writed(host, (Bit32u)val);
+      InitPageUpdateLink(needs_reset, addr);
+      
+      if (addr >= 0xB8000 && addr < 0xC0000) {
+          LOG_MSG("B8000-WRITE: addr=%08X val=%02X host=%p phys_page=%08X",
+                  (Bitu)addr, (Bit32u)val,
+                  (void*)host, (Bitu)(get_tlb_read(addr) ? 0 : 0)); // phys später genauer
+      }
 		}
 	}
 
@@ -1713,7 +1760,30 @@ public:
 		// Mapping-Entscheidung
 		Bit8u map_index = access | (isUser ? 4 : 0) | (wp ? 8 : 0);
 
-		switch (xlat_mapping[map_index & 0x0F]) {
+    // --- Gezielte Diagnose für MS-DOS-Fenster (B8000) ---
+    if (lin_addr >= 0xB8000 && lin_addr < 0xC0000) {
+        LOG_MSG(
+            "B8000-INIT: LIN=%08X writing=%u "
+            "isUser=%u wp=%u access=%u map=%u "
+            "phys=%08X result=%s "
+            "CS:EIP=%04X:%08X CPL=%u MPL=%u",
+            (Bitu)lin_addr,
+            (unsigned)writing,
+            (unsigned)isUser,
+            (unsigned)wp,
+            (unsigned)access,
+            (unsigned)xlat_mapping[map_index & 0x0F],
+            (Bitu)(phys_page << 12),
+            (xlat_mapping[map_index & 0x0F] == ACMAP_EE) ? "DENIED" :
+            (xlat_mapping[map_index & 0x0F] == ACMAP_RE) ? "RO" : "RW",
+            (Bitu)SegValue(cs),
+            (Bitu)reg_eip,
+            (unsigned)cpu.cpl,
+            (unsigned)cpu.mpl
+        );
+    }
+    
+		switch (xlat_mapping[map_index & 0x0F]) {            
 		case ACMAP_RW:
 			PAGING_LinkPage(lin_page, phys_page);
 			break;
